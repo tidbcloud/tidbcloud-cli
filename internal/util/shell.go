@@ -24,7 +24,11 @@ import (
 	"net/url"
 	"os"
 	"os/user"
+	"strconv"
+	"strings"
 	"time"
+
+	"github.com/tidbcloud/tidbcloud-cli/internal/redact"
 
 	"github.com/go-sql-driver/mysql"
 	isatty "github.com/mattn/go-isatty"
@@ -52,7 +56,7 @@ func ExecuteSqlDialog(ctx context.Context, clusterType, userName, host, port str
 		}
 	}
 
-	return runSQLDialog(ctx, h, dsn, dsn, 0)
+	return runSQLDialog(ctx, h, dsn, net.JoinHostPort(host, port), 0)
 }
 
 // ExecuteSqlDialogWithTLS opens a SQL shell using a caller-provided TLS
@@ -72,7 +76,11 @@ func ExecuteSqlDialogWithTLS(ctx context.Context, userName, host, port string, p
 
 	var dsn string
 	if pass == nil {
-		dsn, err = h.Password(buildTiDBShellDSN(userName, host, port, nil, tlsConfigName))
+		promptDSN, err := buildTiDBShellDSN(userName, host, port, nil, tlsConfigName)
+		if err != nil {
+			return err
+		}
+		dsn, err = h.Password(promptDSN)
 		if err != nil && errors.Is(err, rline.ErrInterrupt) {
 			return InterruptError
 		}
@@ -80,7 +88,10 @@ func ExecuteSqlDialogWithTLS(ctx context.Context, userName, host, port string, p
 			return err
 		}
 	} else {
-		dsn = buildTiDBShellDSN(userName, host, port, pass, tlsConfigName)
+		dsn, err = buildTiDBShellDSN(userName, host, port, pass, tlsConfigName)
+		if err != nil {
+			return err
+		}
 	}
 
 	return runSQLDialog(ctx, h, dsn, net.JoinHostPort(host, port), connectTimeout)
@@ -126,7 +137,7 @@ func runSQLDialog(ctx context.Context, h sqlDialog, dsn, endpoint string, connec
 	}
 	cancel()
 	if err != nil {
-		return fmt.Errorf("can't open connection to %s: %w", endpoint, err)
+		return connectionError(endpoint, dsn, err)
 	}
 	if err := h.Run(); err != io.EOF {
 		return err
@@ -134,7 +145,14 @@ func runSQLDialog(ctx context.Context, h sqlDialog, dsn, endpoint string, connec
 	return nil
 }
 
-func buildTiDBShellDSN(userName, host, port string, pass *string, tlsConfigName string) string {
+func buildTiDBShellDSN(userName, host, port string, pass *string, tlsConfigName string) (string, error) {
+	if !validSQLHost(host) {
+		return "", errors.New("SQL host must be a hostname or IP address without a port")
+	}
+	portNumber, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || portNumber == 0 {
+		return "", errors.New("SQL port must be an integer between 1 and 65535")
+	}
 	userInfo := url.User(userName)
 	if pass != nil {
 		userInfo = url.UserPassword(userName, *pass)
@@ -143,13 +161,24 @@ func buildTiDBShellDSN(userName, host, port string, pass *string, tlsConfigName 
 	return (&url.URL{
 		Scheme:   "tidb",
 		User:     userInfo,
-		Host:     net.JoinHostPort(host, port),
+		Host:     net.JoinHostPort(host, strconv.FormatUint(portNumber, 10)),
 		RawQuery: query.Encode(),
-	}).String()
+	}).String(), nil
 }
 
 func generateDsnWithPassword(clusterType string, userName string, host string, port string, pass string) (string, error) {
-	var dsn string
+	return generateDsn(clusterType, userName, host, port, &pass)
+}
+
+func generateDsn(clusterType, userName, host, port string, pass *string) (string, error) {
+	if !validSQLHost(host) {
+		return "", errors.New("SQL host must be a hostname or IP address without a port")
+	}
+	portNumber, err := strconv.ParseUint(port, 10, 16)
+	if err != nil || portNumber == 0 {
+		return "", errors.New("SQL port must be an integer between 1 and 65535")
+	}
+	var tlsMode string
 	if clusterType == SERVERLESS {
 		err := mysql.RegisterTLSConfig("tidb", &tls.Config{
 			MinVersion: tls.VersionTLS12,
@@ -158,36 +187,75 @@ func generateDsnWithPassword(clusterType string, userName string, host string, p
 		if err != nil {
 			return "", err
 		}
-		dsn = fmt.Sprintf("tidb://%s:%s@%s:%s?tls=tidb", userName, pass, host, port)
+		tlsMode = "tidb"
 	} else if clusterType == DEDICATED {
-		dsn = fmt.Sprintf("tidb://%s:%s@%s:%s?tls=skip-verify", userName, pass, host, port)
+		tlsMode = "skip-verify"
 	} else {
 		return "", fmt.Errorf("unsupported cluster type: %s", clusterType)
 	}
-	return dsn, nil
+	u := url.URL{
+		Scheme:   "tidb",
+		User:     url.User(userName),
+		Host:     net.JoinHostPort(host, strconv.FormatUint(portNumber, 10)),
+		RawQuery: url.Values{"tls": {tlsMode}}.Encode(),
+	}
+	if pass != nil {
+		u.User = url.UserPassword(userName, *pass)
+	}
+	return u.String(), nil
+}
+
+func validSQLHost(host string) bool {
+	if net.ParseIP(host) != nil {
+		return true
+	}
+	host = strings.TrimSuffix(host, ".")
+	if host == "" || len(host) > 253 {
+		return false
+	}
+	for _, label := range strings.Split(host, ".") {
+		if len(label) == 0 || len(label) > 63 || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, c := range label {
+			if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-') {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 func generateDsnWithoutPassword(clusterType string, userName string, host string, port string, h *handler.Handler) (string, error) {
-	var dsn string
-	if clusterType == SERVERLESS {
-		err := mysql.RegisterTLSConfig("tidb", &tls.Config{
-			MinVersion: tls.VersionTLS12,
-			ServerName: host,
-		})
-		if err != nil {
-			return "", err
-		}
-		dsn = fmt.Sprintf("tidb://%s@%s:%s?tls=tidb", userName, host, port)
-	} else if clusterType == DEDICATED {
-		dsn = fmt.Sprintf("tidb://%s@%s:%s?tls=skip-verify", userName, host, port)
-	} else {
-		return "", fmt.Errorf("unsupported cluster type: %s", clusterType)
+	dsn, err := generateDsn(clusterType, userName, host, port, nil)
+	if err != nil {
+		return "", err
 	}
 
 	// Prompt for password
-	dsn, err := h.Password(dsn)
+	dsn, err = h.Password(dsn)
 	if err != nil && errors.Is(err, rline.ErrInterrupt) {
 		return "", InterruptError
 	}
 	return dsn, err
+}
+
+// maskedConnectionError reports a connection failure without echoing the DSN
+// or other credentials, while preserving the cause for errors.Is/errors.As.
+type maskedConnectionError struct {
+	message string
+	cause   error
+}
+
+func (e *maskedConnectionError) Error() string { return e.message }
+func (e *maskedConnectionError) Unwrap() error { return e.cause }
+
+func connectionError(endpoint, dsn string, err error) error {
+	// The driver may also include the original DSN in its error.
+	detail := strings.ReplaceAll(err.Error(), dsn, "<DSN omitted>")
+	message := "can't open connection"
+	if endpoint != "" {
+		message += " to " + endpoint
+	}
+	return &maskedConnectionError{message: message + ": " + redact.Text(detail), cause: err}
 }

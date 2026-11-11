@@ -218,7 +218,7 @@ func (suite *SetConfigSuite) TestSetCloudAPIEndpointValidation() {
 		{
 			name:      "reject HTTP endpoint",
 			endpoint:  "http://example.com",
-			errString: "the API URL must use HTTPS",
+			errString: "api url must use HTTPS and include a host",
 		},
 		{
 			name:      "reject endpoint with query",
@@ -250,4 +250,13 @@ func (suite *SetConfigSuite) TestSetCloudAPIEndpointValidation() {
 
 func TestSetConfigSuite(t *testing.T) {
 	suite.Run(t, new(SetConfigSuite))
+}
+
+func (suite *SetConfigSuite) TestRejectHTTPEndpoints() {
+	for _, property := range []string{"serverless-endpoint", "iam-endpoint", "oauth-endpoint"} {
+		cmd := SetCmd(suite.h)
+		cmd.SetArgs([]string{property, "http://example.com"})
+		require.ErrorContains(suite.T(), cmd.Execute(), "api url must use HTTPS")
+		require.Empty(suite.T(), viper.GetString("test."+property))
+	}
 }

@@ -35,6 +35,7 @@ import (
 	"github.com/tidbcloud/tidbcloud-cli/internal/iostream"
 	"github.com/tidbcloud/tidbcloud-cli/internal/log"
 	"github.com/tidbcloud/tidbcloud-cli/internal/prop"
+	"github.com/tidbcloud/tidbcloud-cli/internal/redact"
 	"github.com/tidbcloud/tidbcloud-cli/internal/service/aws/s3"
 	"github.com/tidbcloud/tidbcloud-cli/internal/service/cloud"
 	"github.com/tidbcloud/tidbcloud-cli/internal/service/github"
@@ -143,7 +144,7 @@ func Execute(ctx context.Context) {
 		if text, ok := nextgenCmd.JSONError(command, normalizedArgs, err); ok {
 			fmt.Fprintln(h.IOStreams.Out, text)
 		} else {
-			fmt.Fprint(h.IOStreams.Out, color.RedString("Error: %s\n", err.Error()))
+			fmt.Fprint(h.IOStreams.Out, color.RedString("Error: %s\n", redact.Text(err.Error())))
 		}
 		if errors.Is(err, util.InterruptError) {
 			os.Exit(130)
@@ -275,6 +276,9 @@ func initConfig() {
 		color.Red("Failed to create home directory: %s", err)
 		os.Exit(1)
 	}
+	// The directory holds API keys. A failure (for example, a directory owned
+	// by another user or a read-only file system) keeps the previous behavior.
+	_ = config.RestrictPermissions(path, 0700)
 
 	// Search config in home directory with name ".tidbcloud-cli" (without extension).
 	viper.AddConfigPath(path)
@@ -295,4 +299,7 @@ func initConfig() {
 		color.Red("Failed to read config file: %s", err.Error())
 		os.Exit(1)
 	}
+	// viper applies 0600 only when it creates the file; an existing file keeps
+	// its mode across writes.
+	_ = config.RestrictPermissions(viper.ConfigFileUsed(), 0600)
 }
