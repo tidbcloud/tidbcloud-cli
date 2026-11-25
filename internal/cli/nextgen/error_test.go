@@ -205,6 +205,25 @@ func TestJSONTransportErrorRedaction(t *testing.T) {
 	require.Contains(t, original.Error(), "secret-token", "do not mutate errors used by shell/legacy callers")
 }
 
+func TestJSONErrorRedactsEmbeddedURLsWithoutMutatingSource(t *testing.T) {
+	message := "failed to fetch https://storage.example.test/export?X-Amz-Signature=json-secret&plain=1"
+	structured := rcuAPIError(400, message)
+	structured.Response["details"] = []interface{}{map[string]interface{}{"note": message}}
+	for _, source := range []error{errors.New(message), structured} {
+		before, err := json.Marshal(structured.Response)
+		require.NoError(t, err)
+		text, ok := marshalJSONError(source)
+		require.True(t, ok)
+		require.True(t, json.Valid([]byte(text)))
+		require.NotContains(t, text, "json-secret")
+		require.Contains(t, text, "failed to fetch")
+		require.Contains(t, text, "plain=1")
+		after, err := json.Marshal(structured.Response)
+		require.NoError(t, err)
+		require.Equal(t, before, after)
+	}
+}
+
 func TestRCUHelpUsesPlanMinimum(t *testing.T) {
 	for _, plan := range []planSpec{premiumPlan, essentialV2Plan} {
 		t.Run(plan.commandName, func(t *testing.T) {

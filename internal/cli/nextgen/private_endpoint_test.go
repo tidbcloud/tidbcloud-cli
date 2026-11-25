@@ -17,11 +17,12 @@ package nextgen
 import (
 	"context"
 	"fmt"
+	"testing"
+
 	"github.com/AlecAivazis/survey/v2/terminal"
 	"github.com/stretchr/testify/require"
 	"github.com/tidbcloud/tidbcloud-cli/internal/util"
 	api "github.com/tidbcloud/tidbcloud-cli/pkg/tidbcloud/v1beta2/nextgen"
-	"testing"
 )
 
 func TestPrivateEndpointBind(t *testing.T) {

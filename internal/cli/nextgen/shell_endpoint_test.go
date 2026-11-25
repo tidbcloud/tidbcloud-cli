@@ -21,7 +21,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"net"
 	"strconv"
 	"testing"
 
@@ -168,14 +167,14 @@ func TestResolvePrivateEndpoint(t *testing.T) {
 
 	for _, address := range []string{"public.example.com:4000", "peering.example.com:4000", "other.example.com:4000", "second.example.com:4000"} {
 		selected, err = resolvePrivateEndpoint(instance.Endpoints, address, nil)
-		require.NoError(t, err)
-		require.Equal(t, address, net.JoinHostPort(selected.GetHost(), strconv.Itoa(int(selected.GetPort()))))
+		require.ErrorContains(t, err, "not a private address reported by the API")
+		require.Nil(t, selected)
 	}
 	_, err = resolvePrivateEndpoint(instance.Endpoints, "", func([]string) (int, error) { return 0, util.InterruptError })
 	require.ErrorIs(t, err, util.InterruptError)
 }
 
-func TestManualPrivateEndpointIgnoresDiscoveryReachability(t *testing.T) {
+func TestManualPrivateEndpointPreservesDiscoveryReachability(t *testing.T) {
 	blocked := testShellEndpoint(api.ENDPOINTCONNECTIONTYPE_PRIVATE_ENDPOINT, "blocked.example.com", 4000)
 	blocked.ConnectionReachability = &api.V1beta2ConnectionReachability{
 		Reachable: api.PtrBool(false),
@@ -187,9 +186,10 @@ func TestManualPrivateEndpointIgnoresDiscoveryReachability(t *testing.T) {
 		testShellEndpoint(api.ENDPOINTCONNECTIONTYPE_PUBLIC, "public.example.com", 4000),
 	}}
 	selected, err := resolvePrivateEndpoint(instance.Endpoints, "blocked.example.com:4000", nil)
-	require.NoError(t, err)
-	require.Equal(t, "blocked.example.com", selected.GetHost())
-	require.Nil(t, selected.ConnectionReachability)
+	require.ErrorContains(t, err, "endpoint is not reachable")
+	require.Nil(t, selected)
+	_, err = resolvePrivateEndpoint(instance.Endpoints, "public.example.com:4000", nil)
+	require.ErrorContains(t, err, "not a private address reported by the API")
 }
 
 func TestShellConnectionTypeRoutesBeforeCARequest(t *testing.T) {
@@ -215,7 +215,7 @@ func TestShellConnectionTypeRoutesBeforeCARequest(t *testing.T) {
 			}, true},
 			{"manual address not in discovery", []string{"--connection-type", "private-endpoint", "--endpoint", "other.example.com:4000"}, []api.TidbEndpoint{
 				testShellEndpoint(api.ENDPOINTCONNECTIONTYPE_PRIVATE_ENDPOINT, "private.example.com", 4000),
-			}, true},
+			}, false},
 		} {
 			t.Run(plan.commandName+"/"+tt.name, func(t *testing.T) {
 				instance := api.NewNextgenv1beta2Tidb("test-instance", "aws-us-west-2", plan.servicePlan)
@@ -233,7 +233,6 @@ func TestShellConnectionTypeRoutesBeforeCARequest(t *testing.T) {
 				client := &fakeNextGenClient{
 					listPrivate: func(_ context.Context, id string, _ int32, _ string) (*api.Nextgenv1beta2ListPrivateEndpointConnectionsResponse, error) {
 						require.NotEmpty(t, tt.args, "public shell must not query private addresses")
-						require.NotContains(t, tt.args, "--endpoint", "manual endpoint must skip discovery")
 						require.Equal(t, "tidb-1", id)
 						result := &api.Nextgenv1beta2ListPrivateEndpointConnectionsResponse{}
 						for _, endpoint := range tt.endpoints {

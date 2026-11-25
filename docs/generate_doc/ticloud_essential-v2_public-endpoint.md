@@ -2,6 +2,10 @@
 
 Manage the public endpoint of a TiDB Cloud Essential V2 instance
 
+```
+ticloud essential-v2 public-endpoint [flags]
+```
+
 ### Options
 
 ```

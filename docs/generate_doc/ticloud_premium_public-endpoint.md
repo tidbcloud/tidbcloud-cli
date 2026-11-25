@@ -2,6 +2,10 @@
 
 Manage the public endpoint of a TiDB Cloud Premium instance
 
+```
+ticloud premium public-endpoint [flags]
+```
+
 ### Options
 
 ```

@@ -141,7 +141,7 @@ func marshalJSONError(err error) (string, bool) {
 	if errors.As(err, &rcu) {
 		result["hint"] = rcu.hint
 	}
-	data, marshalErr := json.MarshalIndent(map[string]interface{}{"error": result}, "", "  ")
+	data, marshalErr := json.MarshalIndent(redact.Any(map[string]interface{}{"error": result}), "", "  ")
 	if marshalErr != nil {
 		return "", false
 	}

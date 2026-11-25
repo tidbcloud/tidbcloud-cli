@@ -42,6 +42,10 @@ Action-specific flags:
       -c, --cluster-id string   The ID of the instance to delete.
           --force               Delete the instance without confirmation.
 
+```
+ticloud premium [flags]
+```
+
 ### Examples
 
 ```
@@ -82,6 +86,7 @@ Action-specific flags:
 * [ticloud](ticloud.md)	 - CLI tool to manage TiDB Cloud
 * [ticloud premium cmek](ticloud_premium_cmek.md)	 - Configure customer-managed encryption for Premium instances
 * [ticloud premium password](ticloud_premium_password.md)	 - Reset the root password of a TiDB Cloud Premium instance
+* [ticloud premium private-endpoint](ticloud_premium_private-endpoint.md)	 - Manage private endpoint connections
 * [ticloud premium public-endpoint](ticloud_premium_public-endpoint.md)	 - Manage the public endpoint of a TiDB Cloud Premium instance
 * [ticloud premium region](ticloud_premium_region.md)	 - List regions available for TiDB Cloud Premium
 * [ticloud premium shell](ticloud_premium_shell.md)	 - Connect to a TiDB Cloud Premium instance through a public or private endpoint

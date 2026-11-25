@@ -287,9 +287,9 @@ func TestPrivateEndpointDiscoveryCancelsInFlightRequests(t *testing.T) {
 	}
 }
 
-func TestManualPrivateEndpointSkipsDiscoveryButKeepsInstanceChecks(t *testing.T) {
+func TestManualPrivateEndpointChecksDiscoveryBeforeCA(t *testing.T) {
 	for _, plan := range []planSpec{premiumPlan, essentialV2Plan} {
-		for _, failure := range []string{"get denied", "wrong plan", "inactive", "CA reached"} {
+		for _, failure := range []string{"get denied", "wrong plan", "inactive", "list denied", "empty list", "unknown address", "wrong port", "pending", "CA reached"} {
 			t.Run(plan.commandName+"/"+failure, func(t *testing.T) {
 				denied := errors.New("403 forbidden")
 				caStop := errors.New("CA reached")
@@ -302,7 +302,7 @@ func TestManualPrivateEndpointSkipsDiscoveryButKeepsInstanceChecks(t *testing.T)
 				if failure == "inactive" {
 					instance.State = api.V1BETA1CLUSTERSTATE_CREATING.Ptr()
 				}
-				caCalled := false
+				caCalled, listCalled := false, false
 				client := &fakeNextGenClient{
 					get: func(_ context.Context, id string) (*api.Nextgenv1beta2Tidb, error) {
 						require.Equal(t, "tidb-1", id)
@@ -312,11 +312,28 @@ func TestManualPrivateEndpointSkipsDiscoveryButKeepsInstanceChecks(t *testing.T)
 						return instance, nil
 					},
 					listPrivate: func(context.Context, string, int32, string) (*api.Nextgenv1beta2ListPrivateEndpointConnectionsResponse, error) {
-						t.Fatal("explicit endpoint must skip listing, including when no connections are registered")
-						return nil, nil
+						listCalled = true
+						if failure == "list denied" {
+							return nil, denied
+						}
+						result := &api.Nextgenv1beta2ListPrivateEndpointConnectionsResponse{}
+						if failure == "empty list" {
+							return result, nil
+						}
+						connection := activePrivateConnection("manual.example.com", "4000")
+						switch failure {
+						case "unknown address":
+							connection.Host = api.PtrString("other.example.com")
+						case "wrong port":
+							connection.Port = api.PtrString("4001")
+						case "pending":
+							connection.EndpointState = api.NEXTGENV1BETA2PRIVATEENDPOINTCONNECTIONENDPOINTSTATE_PENDING.Ptr()
+						}
+						result.PrivateEndpointConnections = []api.Nextgenv1beta2PrivateEndpointConnection{connection}
+						return result, nil
 					},
 					privateService: func(context.Context, string) (*api.Nextgenv1beta2PrivateLinkService, error) {
-						t.Fatal("explicit endpoint must not hit the multi-service restriction")
+						require.Equal(t, "empty list", failure)
 						return nil, nil
 					},
 					certificate: func(ctx context.Context, id string) (*api.V1beta2CaCertificateDownloadUrl, error) {
@@ -334,31 +351,48 @@ func TestManualPrivateEndpointSkipsDiscoveryButKeepsInstanceChecks(t *testing.T)
 				cmd.SetArgs([]string{"-c", "tidb-1", "--connection-type", "private-endpoint", "--endpoint", "manual.example.com:4000"})
 				err := cmd.Execute()
 				require.Error(t, err)
+				require.Equal(t, failure != "get denied" && failure != "wrong plan" && failure != "inactive", listCalled)
 				require.Equal(t, failure == "CA reached", caCalled)
 				if failure == "CA reached" {
 					require.ErrorIs(t, err, caStop)
 				}
-				if failure == "get denied" {
+				if failure == "get denied" || failure == "list denied" {
 					require.ErrorIs(t, err, denied)
+				}
+				if failure == "unknown address" || failure == "wrong port" {
+					require.ErrorContains(t, err, "not a private address reported by the API")
 				}
 			})
 		}
 	}
 }
 
-func TestManualPrivateEndpointParsesWithoutDiscovery(t *testing.T) {
+func TestManualPrivateEndpointMatchesDiscoveredAddress(t *testing.T) {
 	for _, tc := range []struct {
 		name, address, host string
 		port                int32
+		wantError           bool
 	}{
-		{name: "hostname", address: "manual.example.com:04000", host: "manual.example.com", port: 4000},
+		{name: "hostname", address: "MANUAL.example.com:04000", host: "manual.example.com", port: 4000},
+		{name: "IPv4", address: "192.0.2.1:4000", host: "192.0.2.1", port: 4000},
 		{name: "IPv6", address: "[2001:db8::1]:4001", host: "2001:db8::1", port: 4001},
+		{name: "expanded IPv6 input", address: "[2001:0db8:0000:0000:0000:0000:0000:0001]:04001", host: "2001:db8::1", port: 4001},
+		{name: "expanded IPv6 API address", address: "[2001:db8::1]:4001", host: "2001:0db8:0000:0000:0000:0000:0000:0001", port: 4001},
+		{name: "IPv4-mapped IPv6", address: "[::ffff:c000:201]:4001", host: "::ffff:192.0.2.1", port: 4001},
+		{name: "different IPv6 address", address: "[2001:db8::2]:4001", host: "2001:db8::1", port: 4001, wantError: true},
+		{name: "different IPv6 port", address: "[2001:db8::1]:4002", host: "2001:db8::1", port: 4001, wantError: true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			endpoint, err := resolvePrivateEndpoint(nil, tc.address, func([]string) (int, error) {
+			endpoints := []api.TidbEndpoint{testShellEndpoint(api.ENDPOINTCONNECTIONTYPE_PRIVATE_ENDPOINT, tc.host, tc.port)}
+			endpoint, err := resolvePrivateEndpoint(endpoints, tc.address, func([]string) (int, error) {
 				t.Fatal("explicit endpoint must not prompt")
 				return 0, nil
 			})
+			if tc.wantError {
+				require.ErrorContains(t, err, "not a private address reported by the API")
+				require.Nil(t, endpoint)
+				return
+			}
 			require.NoError(t, err)
 			require.Equal(t, tc.host, endpoint.GetHost())
 			require.Equal(t, tc.port, endpoint.GetPort())
@@ -367,4 +401,6 @@ func TestManualPrivateEndpointParsesWithoutDiscovery(t *testing.T) {
 	}
 	_, err := resolvePrivateEndpoint(nil, "invalid:65536", nil)
 	require.Error(t, err)
+	_, err = resolvePrivateEndpoint(nil, "manual.example.com:4000", nil)
+	require.ErrorContains(t, err, "not a private address reported by the API")
 }

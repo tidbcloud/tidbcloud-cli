@@ -62,8 +62,8 @@ func shellCmdWithSelector(h *internal.Helper, plan planSpec, selectInstance inst
 		Use:   "shell",
 		Short: fmt.Sprintf("Connect to a %s instance through a public or private endpoint", plan.displayName),
 		Long: "Connect through a public endpoint by default, or an existing private endpoint with --connection-type private-endpoint. " +
-			"With --endpoint host:port, connect directly without discovering or checking the address against API results. " +
-			"Otherwise, discovering private addresses requires private endpoint read permissions and has a 30-second total timeout. " +
+			"With --endpoint host:port, select an address reported by the private networking APIs. " +
+			"Discovering and checking private addresses requires private endpoint read permissions and has a 30-second total timeout. " +
 			"Private networking and DNS must already be configured. This command does not create network resources. " +
 			"Private connections have a 30-second initial connection timeout and retain TLS certificate verification; there is no fallback to public connections. " +
 			"For a known public DNS probe failure, the CLI checks that public access is enabled, then warns and attempts a TLS-verified connection with a 30-second initial timeout after password entry.",
@@ -146,11 +146,9 @@ func shellCmdWithSelector(h *internal.Helper, plan planSpec, selectInstance inst
 			var dnsWarning bool
 			if connectionType == api.ENDPOINTCONNECTIONTYPE_PRIVATE_ENDPOINT {
 				var endpoints []api.TidbEndpoint
-				if address == "" {
-					endpoints, err = loadPrivateEndpoints(cmd.Context(), client, id, instance.GetCloudProvider(), int32(h.QueryPageSize))
-					if err != nil {
-						return err
-					}
+				endpoints, err = loadPrivateEndpoints(cmd.Context(), client, id, instance.GetCloudProvider(), int32(h.QueryPageSize))
+				if err != nil {
+					return err
 				}
 				var selectEndpoint func([]string) (int, error)
 				if interactive {
@@ -217,7 +215,7 @@ func shellCmdWithSelector(h *internal.Helper, plan planSpec, selectInstance inst
 	command.Flags().StringP(flag.User, flag.UserShort, "", "The SQL user name. The default is root.")
 	command.Flags().String(flag.Password, "", "The password of the SQL user. Command-line values can be exposed in process arguments and shell history; omit this flag to enter the password through a hidden prompt.")
 	command.Flags().StringVar(&connection, "connection-type", "public", "The connection type: public or private-endpoint. Does not configure networking.")
-	command.Flags().StringVar(&address, "endpoint", "", "Connect directly to host:port without private endpoint discovery or existence checks. Requires --connection-type private-endpoint; TLS certificate verification remains enabled.")
+	command.Flags().StringVar(&address, "endpoint", "", "Select a host:port reported by the private networking APIs. Requires --connection-type private-endpoint and private endpoint read permissions; TLS certificate verification remains enabled.")
 	return command
 }
 

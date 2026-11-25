@@ -18,6 +18,7 @@ import (
 	"context"
 	"fmt"
 	"net"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -40,6 +41,9 @@ func parseEndpointAddress(address string) (string, error) {
 	number, err := strconv.ParseUint(port, 10, 16)
 	if err != nil || number == 0 {
 		return "", fmt.Errorf("--endpoint port must be between 1 and 65535")
+	}
+	if ip, err := netip.ParseAddr(host); err == nil {
+		host = ip.String()
 	}
 	return net.JoinHostPort(host, strconv.FormatUint(number, 10)), nil
 }
@@ -118,8 +122,8 @@ func loadPrivateEndpoints(ctx context.Context, client cloud.NextGenClient, tidbI
 	return endpoints, nil
 }
 
-// resolvePrivateEndpoint uses an explicit address without checking discovery
-// results, or selects an address validated by loadPrivateEndpoints.
+// resolvePrivateEndpoint selects an address validated by loadPrivateEndpoints.
+// An explicit address must match a discovered private endpoint, including its port.
 // A nil selector keeps the explicit-instance path free of additional prompts.
 func resolvePrivateEndpoint(endpoints []api.TidbEndpoint, address string, selectEndpoint func([]string) (int, error)) (*api.TidbEndpoint, error) {
 	if address != "" {
@@ -127,12 +131,17 @@ func resolvePrivateEndpoint(endpoints []api.TidbEndpoint, address string, select
 		if err != nil {
 			return nil, err
 		}
-		host, port, _ := net.SplitHostPort(normalized)
-		number, _ := strconv.ParseInt(port, 10, 32)
-		return &api.TidbEndpoint{
-			Host: api.PtrString(host), Port: api.PtrInt32(int32(number)),
-			ConnectionType: api.ENDPOINTCONNECTIONTYPE_PRIVATE_ENDPOINT.Ptr(),
-		}, nil
+		for i := range endpoints {
+			endpoint := &endpoints[i]
+			if endpoint.GetConnectionType() != api.ENDPOINTCONNECTIONTYPE_PRIVATE_ENDPOINT {
+				continue
+			}
+			candidate, err := parseEndpointAddress(net.JoinHostPort(endpoint.GetHost(), strconv.Itoa(int(endpoint.GetPort()))))
+			if err == nil && strings.EqualFold(normalized, candidate) {
+				return validateEndpoint(endpoint)
+			}
+		}
+		return nil, fmt.Errorf("--endpoint %q is not a private address reported by the API for this instance", normalized)
 	}
 
 	if len(endpoints) == 0 {

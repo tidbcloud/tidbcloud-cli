@@ -2,6 +2,10 @@
 
 Configure customer-managed encryption for Premium instances
 
+```
+ticloud premium cmek [flags]
+```
+
 ### Options
 
 ```

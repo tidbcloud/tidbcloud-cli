@@ -74,6 +74,63 @@ func TestNextGenErrorsSafeForTerminalAndJSON(t *testing.T) {
 	require.Contains(t, canceled.Error(), "request canceled")
 }
 
+func TestNextGenJSONErrorsMaskEmbeddedURLsFromAPI(t *testing.T) {
+	originalTransport := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = originalTransport })
+	http.DefaultTransport = redactionTransport(func(r *http.Request) (*http.Response, error) {
+		return &http.Response{
+			StatusCode: 400, Status: "400 Bad Request",
+			Header:  http.Header{"Content-Type": {"application/json"}, "X-Debug-Trace-Id": {"trace-embedded-url"}},
+			Request: r,
+			Body:    io.NopCloser(strings.NewReader(`{"message":"failed to fetch https://storage.example.test/export?X-Amz-Signature=api-secret&X-Amz-Expires=900","details":[{"reason":"retry https://storage.example.test/export?X-Goog-Signature=nested-secret","requestId":1372813089454840200}],"retryable":false}`)),
+		}, nil
+	})
+	client, err := cloud.NewNextGenClientDelegateWithToken("test-token", "https://api.example.test", "")
+	require.NoError(t, err)
+	_, apiErr := client.GetTiDB(t.Context(), "123")
+	require.Error(t, apiErr)
+	for _, plan := range []planSpec{premiumPlan, essentialV2Plan} {
+		root := cmd(helperWithNextGenClient(nil), plan)
+		command, _, err := root.Find([]string{"describe"})
+		require.NoError(t, err)
+		text, ok := JSONError(command, []string{"describe", "-c", "123", "-o", "json"}, apiErr)
+		require.True(t, ok)
+		for _, value := range []string{apiErr.Error(), text} {
+			require.NotContains(t, value, "api-secret")
+			require.NotContains(t, value, "nested-secret")
+		}
+		var result struct {
+			Error struct {
+				Message   string `json:"message"`
+				Status    int    `json:"status"`
+				RequestID string `json:"requestId"`
+				Method    string `json:"method"`
+				Path      string `json:"path"`
+				Response  struct {
+					Message string `json:"message"`
+					Details []struct {
+						Reason    string      `json:"reason"`
+						RequestID json.Number `json:"requestId"`
+					} `json:"details"`
+					Retryable bool `json:"retryable"`
+				} `json:"response"`
+			} `json:"error"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(text), &result))
+		require.Equal(t, 400, result.Error.Status)
+		require.Equal(t, "trace-embedded-url", result.Error.RequestID)
+		require.Equal(t, "GET", result.Error.Method)
+		require.Equal(t, "/v1beta2/tidbs/123", result.Error.Path)
+		require.Equal(t, result.Error.Response.Message, result.Error.Message)
+		require.Contains(t, result.Error.Message, "failed to fetch https://storage.example.test/export?")
+		require.Contains(t, result.Error.Message, "X-Amz-Expires=900")
+		require.Len(t, result.Error.Response.Details, 1)
+		require.Equal(t, json.Number("1372813089454840200"), result.Error.Response.Details[0].RequestID)
+		require.Contains(t, result.Error.Response.Details[0].Reason, "retry https://storage.example.test/export?")
+		require.False(t, result.Error.Response.Retryable)
+	}
+}
+
 // The SDK consumes the initial read error; its error parser sees EOF afterward.
 type failedResponseBody struct {
 	cause error
@@ -92,23 +149,20 @@ func (b *failedResponseBody) Close() error { return nil }
 func TestJSONOutputPreservesLocalAPIFailure(t *testing.T) {
 	oldTransport := http.DefaultTransport
 	t.Cleanup(func() { http.DefaultTransport = oldTransport })
-	cases := []struct {
+	type failureCase struct {
 		name   string
 		status int
 		cause  error
 		reason string
-	}{
-		{"read timeout after 200", 200, context.DeadlineExceeded, "context deadline exceeded"},
-		{"read timeout after 400", 400, context.DeadlineExceeded, "context deadline exceeded"},
-		{"read canceled", 200, context.Canceled, "context canceled"},
 	}
+	cases := make([]failureCase, 0, 8)
+	cases = append(cases,
+		failureCase{"read timeout after 200", 200, context.DeadlineExceeded, "context deadline exceeded"},
+		failureCase{"read timeout after 400", 400, context.DeadlineExceeded, "context deadline exceeded"},
+		failureCase{"read canceled", 200, context.Canceled, "context canceled"},
+	)
 	for _, status := range []int{301, 302, 303, 307, 308} {
-		cases = append(cases, struct {
-			name   string
-			status int
-			cause  error
-			reason string
-		}{
+		cases = append(cases, failureCase{
 			http.StatusText(status), status, nil, "Cloud API redirects are not allowed; check the cloud-api-endpoint configuration",
 		})
 	}

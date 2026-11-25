@@ -17,12 +17,13 @@ package cloud
 import (
 	"context"
 	"encoding/json"
-	"github.com/stretchr/testify/require"
-	api "github.com/tidbcloud/tidbcloud-cli/pkg/tidbcloud/v1beta2/nextgen"
 	"io"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/stretchr/testify/require"
+	api "github.com/tidbcloud/tidbcloud-cli/pkg/tidbcloud/v1beta2/nextgen"
 )
 
 func TestNextGenUpdateBaselineOnWire(t *testing.T) {

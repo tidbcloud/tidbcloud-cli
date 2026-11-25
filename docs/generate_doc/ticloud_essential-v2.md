@@ -41,6 +41,10 @@ Action-specific flags:
       -c, --cluster-id string   The ID of the instance to delete.
           --force               Delete the instance without confirmation.
 
+```
+ticloud essential-v2 [flags]
+```
+
 ### Examples
 
 ```
@@ -80,6 +84,7 @@ Action-specific flags:
 
 * [ticloud](ticloud.md)	 - CLI tool to manage TiDB Cloud
 * [ticloud essential-v2 password](ticloud_essential-v2_password.md)	 - Reset the root password of a TiDB Cloud Essential V2 instance
+* [ticloud essential-v2 private-endpoint](ticloud_essential-v2_private-endpoint.md)	 - Manage private endpoint connections
 * [ticloud essential-v2 public-endpoint](ticloud_essential-v2_public-endpoint.md)	 - Manage the public endpoint of a TiDB Cloud Essential V2 instance
 * [ticloud essential-v2 region](ticloud_essential-v2_region.md)	 - List regions available for TiDB Cloud Essential V2
 * [ticloud essential-v2 shell](ticloud_essential-v2_shell.md)	 - Connect to a TiDB Cloud Essential V2 instance through a public or private endpoint
