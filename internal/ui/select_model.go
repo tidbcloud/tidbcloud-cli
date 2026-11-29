@@ -26,6 +26,7 @@ import (
 	"github.com/fatih/color"
 	"github.com/juju/errors"
 	"github.com/sahilm/fuzzy"
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
 )
 
 var (
@@ -226,7 +227,7 @@ func (m SelectModel) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 
 func (m SelectModel) View() string {
 	// The header
-	s := color.New(color.FgHiGreen).Sprint(m.Hint)
+	s := color.New(color.FgHiGreen).Sprint(util.SanitizeTerminalText(m.Hint))
 
 	// Filter hints or input value
 	if m.showFilter && m.Selected == -1 {
@@ -242,7 +243,7 @@ func (m SelectModel) View() string {
 		}
 		checked := "x" // selected!
 		cursor := ">"
-		s += fmt.Sprintf("%s [%s] %s\n", cursor, checked, m.VisibleChoices[m.Selected])
+		s += fmt.Sprintf("%s [%s] %s\n", cursor, checked, util.SanitizeTerminalText(fmt.Sprint(m.VisibleChoices[m.Selected])))
 		return s
 	}
 
@@ -264,7 +265,7 @@ func (m SelectModel) View() string {
 
 		// Render the row
 		if m.Selected == -1 {
-			s += fmt.Sprintf("%s [ ] %s\n", cursor, choice)
+			s += fmt.Sprintf("%s [ ] %s\n", cursor, util.SanitizeTerminalText(fmt.Sprint(choice)))
 		}
 	}
 

@@ -32,8 +32,8 @@ import (
 	"github.com/charmbracelet/bubbles/textinput"
 	tea "github.com/charmbracelet/bubbletea"
 	"github.com/juju/errors"
+	"github.com/pelletier/go-toml"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 type createConfigField int
@@ -164,17 +164,18 @@ func CreateCmd(h *internal.Helper) *cobra.Command {
 				return fmt.Errorf("profile %s already exists, use `config set` to modify", profileName)
 			}
 
-			viper.Set(fmt.Sprintf("%s.%s", profileName, prop.PublicKey), publicKey)
-			viper.Set(fmt.Sprintf("%s.%s", profileName, prop.PrivateKey), privateKey)
-			viper.Set(prop.CurProfile, profileName)
-			err = viper.WriteConfig()
+			err = config.UpdateConfig(func(tree *toml.Tree) {
+				tree.SetPath([]string{profileName, prop.PublicKey}, publicKey)
+				tree.SetPath([]string{profileName, prop.PrivateKey}, privateKey)
+				tree.Set(prop.CurProfile, profileName)
+			})
 			if err != nil {
 				return errors.Trace(err)
 			}
 
 			fgGreen := color.New(color.FgGreen).SprintFunc()
 			hiGreen := color.New(color.FgHiCyan).SprintFunc()
-			fmt.Fprintf(h.IOStreams.Out, "%s %s\n", fgGreen("Current profile has been changed to"), hiGreen(profileName))
+			fmt.Fprintf(h.IOStreams.Out, "%s %s\n", fgGreen("Current profile has been changed to"), hiGreen(util.SanitizeTerminalText(profileName)))
 			return nil
 		},
 	}

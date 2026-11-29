@@ -16,6 +16,7 @@ package cloud
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -24,12 +25,17 @@ import (
 
 	"github.com/icholy/digest"
 	"github.com/stretchr/testify/require"
+	"github.com/tidbcloud/tidbcloud-cli/internal/redact"
 )
 
-type roundTripFunc func(*http.Request) (*http.Response, error)
+type trackingReadCloser struct {
+	io.Reader
+	closed bool
+}
 
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
-	return f(r)
+func (r *trackingReadCloser) Close() error {
+	r.closed = true
+	return nil
 }
 
 func redirectTestClient(t *testing.T, auth string, inner http.RoundTripper) *http.Client {
@@ -55,6 +61,43 @@ func testHTTPResponse(r *http.Request, status int, header http.Header) *http.Res
 		Body:       http.NoBody,
 		Request:    r,
 	}
+}
+
+func TestDebugTransportUsesSharedRedaction(t *testing.T) {
+	t.Setenv("TICLOUD_DEBUG", "true")
+	transport, ok := NewDebugTransport(http.DefaultTransport).(*redact.DebugTransport)
+	require.True(t, ok)
+	require.True(t, transport.Debug)
+	const body = `{"rootPassword":"super-secret"}`
+	request, err := http.NewRequest(http.MethodPost, "https://example.com/v1beta2/tidbs/123:resetRootPassword", strings.NewReader(body))
+	require.NoError(t, err)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer secret")
+	dump := redact.DumpRequest(request)
+	require.NotContains(t, dump, "super-secret")
+	require.NotContains(t, dump, "Bearer secret")
+	require.Equal(t, "Bearer secret", request.Header.Get("Authorization"))
+	payload, err := io.ReadAll(request.Body)
+	require.NoError(t, err)
+	require.JSONEq(t, body, string(payload))
+}
+
+func TestParseNextGenErrorOmitsHTMLResponseBody(t *testing.T) {
+	request, err := http.NewRequest(http.MethodGet, "https://example.com/v1beta2/regions", nil)
+	require.NoError(t, err)
+	body := "<!doctype html><html><body>sensitive-noise</body></html>"
+	responseBody := &trackingReadCloser{Reader: strings.NewReader(body)}
+	response := &http.Response{
+		Header:  http.Header{"Content-Type": []string{"text/html; charset=utf-8"}},
+		Body:    responseBody,
+		Request: request,
+	}
+
+	parsed := parseNextGenError(fmt.Errorf("undefined response type"), response)
+	require.Contains(t, parsed.Error(), "[GET /v1beta2/regions]")
+	require.Contains(t, parsed.Error(), "body omitted")
+	require.NotContains(t, parsed.Error(), "sensitive-noise")
+	require.True(t, responseBody.closed)
 }
 
 func TestAPIRedirectRejectsOtherOrigins(t *testing.T) {

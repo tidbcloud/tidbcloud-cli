@@ -422,7 +422,7 @@ func CreateAndWaitReady(ctx context.Context, h *internal.Helper, d cloud.TiDBClo
 				return errors.Trace(err)
 			}
 			if *clusterResult.State == cluster.COMMONV1BETA1CLUSTERSTATE_ACTIVE {
-				fmt.Fprint(h.IOStreams.Out, color.GreenString("Cluster %s is ready.", newClusterID))
+				fmt.Fprint(h.IOStreams.Out, color.GreenString("Cluster %s is ready.", util.SanitizeTerminalText(newClusterID)))
 				return nil
 			}
 		}
@@ -470,7 +470,7 @@ func CreateAndSpinnerWait(ctx context.Context, h *internal.Helper, d cloud.TiDBC
 	if m, _ := createModel.(ui.SpinnerModel); m.Err != nil {
 		return m.Err
 	} else {
-		fmt.Fprintln(h.IOStreams.Out, color.GreenString(m.Output))
+		fmt.Fprintln(h.IOStreams.Out, color.GreenString(util.SanitizeTerminalText(m.Output)))
 	}
 	return nil
 }

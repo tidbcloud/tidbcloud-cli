@@ -27,6 +27,7 @@ import (
 	"github.com/tidbcloud/tidbcloud-cli/internal/flag"
 	"github.com/tidbcloud/tidbcloud-cli/internal/redact"
 	"github.com/tidbcloud/tidbcloud-cli/internal/service/cloud"
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
 	ver "github.com/tidbcloud/tidbcloud-cli/internal/version"
 
 	"github.com/fatih/color"
@@ -103,12 +104,12 @@ func WhoamiCmd(h *internal.Helper) *cobra.Command {
 				}
 			}
 
-			fmt.Fprintln(h.IOStreams.Out, "Email:", userInfo.Email)
-			fmt.Fprintln(h.IOStreams.Out, "User Name:", userInfo.Username)
-			fmt.Fprintln(h.IOStreams.Out, "Org Name:", orgInfo.Orgname)
+			fmt.Fprintln(h.IOStreams.Out, "Email:", util.SanitizeTerminalText(userInfo.Email))
+			fmt.Fprintln(h.IOStreams.Out, "User Name:", util.SanitizeTerminalText(userInfo.Username))
+			fmt.Fprintln(h.IOStreams.Out, "Org Name:", util.SanitizeTerminalText(orgInfo.Orgname))
 
 			if config.GetPublicKey() != "" && config.GetPrivateKey() != "" {
-				color.HiYellow("\nDetect an API key already set in %s profile! Note it will take precedence over auth token.", config.ActiveProfileName())
+				color.HiYellow("\nDetect an API key already set in %s profile! Note it will take precedence over auth token.", util.SanitizeTerminalText(config.ActiveProfileName()))
 				color.HiYellow(fmt.Sprintf("Use `%s config create --profile-name <profile-name>` to create a new profile and login again.", config.CliName))
 			}
 			return nil

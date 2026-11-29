@@ -15,7 +15,9 @@
 package prop
 
 import (
+	"fmt"
 	"net/url"
+	"strings"
 
 	"github.com/juju/errors"
 )
@@ -25,6 +27,8 @@ const (
 	PrivateKey         string = "private-key"
 	CurProfile         string = "current-profile"
 	ServerlessEndpoint string = "serverless-endpoint"
+	CloudAPIEndpoint   string = "cloud-api-endpoint"
+	CloudAPICACertPath string = "cloud-api-ca-cert-path"
 	IAMEndpoint        string = "iam-endpoint"
 	OAuthEndpoint      string = "oauth-endpoint"
 	OAuthClientID      string = "oauth-client-id"
@@ -32,9 +36,10 @@ const (
 	TelemetryEnabled   string = "telemetry-enabled"
 
 	// shall not be set by user
-	TokenExpiredAt string = "token-expired-at"
-	TokenType      string = "token-type"
-	AccessToken    string = "access-token"
+	TokenExpiredAt      string = "token-expired-at"
+	TokenType           string = "token-type"
+	AccessToken         string = "access-token"
+	TokenKeyringAccount string = "token-keyring-account"
 )
 
 func GlobalProperties() []string {
@@ -42,7 +47,7 @@ func GlobalProperties() []string {
 }
 
 func ProfileProperties() []string {
-	return []string{PublicKey, PrivateKey, ServerlessEndpoint, IAMEndpoint, OAuthEndpoint, OAuthClientID, OAuthClientSecret, TelemetryEnabled}
+	return []string{PublicKey, PrivateKey, ServerlessEndpoint, CloudAPIEndpoint, CloudAPICACertPath, IAMEndpoint, OAuthEndpoint, OAuthClientID, OAuthClientSecret, TelemetryEnabled}
 }
 
 func ValidateApiUrl(value string) (*url.URL, error) {
@@ -52,6 +57,26 @@ func ValidateApiUrl(value string) (*url.URL, error) {
 	}
 	if u.Scheme != "https" || u.Hostname() == "" {
 		return nil, errors.New("api url must use HTTPS and include a host")
+	}
+	return u, nil
+}
+
+func ValidateCloudAPIURL(value string) (*url.URL, error) {
+	if strings.Contains(value, "#") {
+		return nil, fmt.Errorf("the API URL must not contain a query or fragment")
+	}
+	u, err := ValidateApiUrl(value)
+	if err != nil {
+		return nil, err
+	}
+	if u.Scheme != "https" {
+		return nil, fmt.Errorf("the API URL must use HTTPS")
+	}
+	if u.Host == "" {
+		return nil, fmt.Errorf("the API URL must include a host")
+	}
+	if u.ForceQuery || u.RawQuery != "" || u.Fragment != "" {
+		return nil, fmt.Errorf("the API URL must not contain a query or fragment")
 	}
 	return u, nil
 }

@@ -839,10 +839,14 @@ func checkAPIRedirect(req *http.Request, via []*http.Request) error {
 }
 
 func NewDigestTransport(publicKey, privateKey string) http.RoundTripper {
+	return NewTransportWithDigest(NewDebugTransport(http.DefaultTransport), publicKey, privateKey)
+}
+
+func NewTransportWithDigest(inner http.RoundTripper, publicKey, privateKey string) http.RoundTripper {
 	return &digest.Transport{
 		Username:  publicKey,
 		Password:  privateKey,
-		Transport: NewDebugTransport(http.DefaultTransport),
+		Transport: inner,
 	}
 }
 
@@ -875,6 +879,14 @@ func NewDebugTransport(inner http.RoundTripper) http.RoundTripper {
 }
 
 func parseError(err error, resp *http.Response) error {
+	return parseErrorWithHTMLPolicy(err, resp, false)
+}
+
+func parseNextGenError(err error, resp *http.Response) error {
+	return parseErrorWithHTMLPolicy(err, resp, true)
+}
+
+func parseErrorWithHTMLPolicy(err error, resp *http.Response, omitHTML bool) error {
 	defer func() {
 		if resp != nil {
 			resp.Body.Close()
@@ -897,6 +909,9 @@ func parseError(err error, resp *http.Response) error {
 	traceId := "<trace_id>"
 	if resp.Header.Get("X-Debug-Trace-Id") != "" {
 		traceId = resp.Header.Get("X-Debug-Trace-Id")
+	}
+	if omitHTML {
+		return newNextGenAPIError(resp, string(body), err)
 	}
 	return fmt.Errorf("%s[%s][%s] %s", path, resp.Status, traceId, redact.JSON(body))
 }

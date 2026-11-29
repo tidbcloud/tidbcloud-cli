@@ -511,7 +511,7 @@ func UpdateCmd(h *internal.Helper) *cobra.Command {
 			if err != nil {
 				return errors.Trace(err)
 			}
-			fmt.Fprintln(h.IOStreams.Out, color.GreenString(fmt.Sprintf("update cluster %s database audit logging configuration succeed", clusterID)))
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString(fmt.Sprintf("update cluster %s database audit logging configuration succeed", util.SanitizeTerminalText(clusterID))))
 			return nil
 		},
 	}

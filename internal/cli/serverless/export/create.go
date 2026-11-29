@@ -711,7 +711,7 @@ func CreateCmd(h *internal.Helper) *cobra.Command {
 			if err != nil {
 				return errors.Trace(err)
 			}
-			_, err = fmt.Fprintln(h.IOStreams.Out, color.GreenString("export %s is running now", *resp.ExportId))
+			_, err = fmt.Fprintln(h.IOStreams.Out, color.GreenString("export %s is running now", util.SanitizeTerminalText(*resp.ExportId)))
 			if err != nil {
 				return err
 			}
