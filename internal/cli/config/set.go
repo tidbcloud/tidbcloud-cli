@@ -17,6 +17,7 @@ package config
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/tidbcloud/tidbcloud-cli/internal"
 	"github.com/tidbcloud/tidbcloud-cli/internal/config"
@@ -63,7 +64,7 @@ If not, the config in the active profile will be set`, prop.ProfileProperties())
 					}
 				}
 				if err := config.UpdateConfig(func(tree *toml.Tree) {
-					tree.SetPath([]string{curP, propertyName}, value)
+					tree.SetPath([]string{strings.ToLower(curP), propertyName}, value)
 				}); err != nil {
 					return errors.Trace(err)
 				}

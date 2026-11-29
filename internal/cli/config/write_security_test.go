@@ -24,6 +24,7 @@ import (
 	"github.com/tidbcloud/tidbcloud-cli/internal/config"
 	"github.com/tidbcloud/tidbcloud-cli/internal/iostream"
 
+	"github.com/pelletier/go-toml"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
@@ -65,4 +66,23 @@ func TestConfigCommandsKeepOldStateWhenWriteFails(t *testing.T) {
 			require.False(t, viper.IsSet("new-profile"))
 		})
 	}
+}
+
+func TestSetPreservesCaseInsensitiveLegacyProfile(t *testing.T) {
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	path := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(path, []byte("current-profile = \"TeSt\"\n[test]\npublic-key = \"public\"\nprivate-key = \"old-private\"\n"), 0600))
+	viper.SetConfigFile(path)
+	require.NoError(t, viper.ReadInConfig())
+	config.SetActiveProfile("TeSt")
+	h := &internal.Helper{IOStreams: iostream.Test()}
+	cmd := SetCmd(h)
+	cmd.SetArgs([]string{"private-key", "new-private"})
+	require.NoError(t, cmd.Execute())
+	persisted, err := toml.LoadFile(path)
+	require.NoError(t, err)
+	require.False(t, persisted.Has("TeSt"), "must not create a second profile with different case")
+	require.Equal(t, "new-private", persisted.Get("test.private-key"))
+	require.Equal(t, "public", persisted.Get("test.public-key"))
 }

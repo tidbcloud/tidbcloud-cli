@@ -18,6 +18,7 @@ import (
 	"fmt"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/tidbcloud/tidbcloud-cli/internal/config/store"
@@ -153,15 +154,16 @@ func (p *Profile) SaveAccessToken(expireAt time.Time, tokenType string, token st
 	if err != nil {
 		return err
 	}
+	profileKey := strings.ToLower(p.name)
 	if insecureStorageUsed {
-		tree.SetPath([]string{p.name, prop.AccessToken}, token)
-	} else if tree.HasPath([]string{p.name, prop.AccessToken}) {
-		if err := tree.DeletePath([]string{p.name, prop.AccessToken}); err != nil {
+		tree.SetPath([]string{profileKey, prop.AccessToken}, token)
+	} else if tree.HasPath([]string{profileKey, prop.AccessToken}) {
+		if err := tree.DeletePath([]string{profileKey, prop.AccessToken}); err != nil {
 			return err
 		}
 	}
-	tree.SetPath([]string{p.name, prop.TokenExpiredAt}, expireAt)
-	tree.SetPath([]string{p.name, prop.TokenType}, tokenType)
+	tree.SetPath([]string{profileKey, prop.TokenExpiredAt}, expireAt)
+	tree.SetPath([]string{profileKey, prop.TokenType}, tokenType)
 	var next *string
 	if !insecureStorageUsed {
 		next = &token
@@ -205,8 +207,9 @@ func (p *Profile) DeleteAccessToken() error {
 	if err != nil {
 		return err
 	}
+	profileKey := strings.ToLower(p.name)
 	for _, property := range []string{prop.AccessToken, prop.TokenType, prop.TokenExpiredAt} {
-		path := []string{p.name, property}
+		path := []string{profileKey, property}
 		if tree.HasPath(path) {
 			if err := tree.DeletePath(path); err != nil {
 				return err

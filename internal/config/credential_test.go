@@ -162,7 +162,7 @@ func TestSaveAccessTokenUpdatesOnlyReceiverAndClearsOldStorage(t *testing.T) {
 	viper.Reset()
 	t.Cleanup(viper.Reset)
 	path := filepath.Join(t.TempDir(), "config.toml")
-	const name = "target'profile"
+	const name = "TaRgEt'PrOfIlE"
 	before := []byte("current-profile = \"active\"\n[active]\naccess-token = \"active-token\"\n[\"target'profile\"]\naccess-token = \"old-plaintext\"\nprivate-key = \"private\"\n")
 	require.NoError(t, os.WriteFile(path, before, 0600))
 	viper.SetConfigFile(path)
@@ -173,6 +173,10 @@ func TestSaveAccessTokenUpdatesOnlyReceiverAndClearsOldStorage(t *testing.T) {
 	p := &Profile{name: name}
 	expiration := time.Now().Add(time.Hour).Truncate(time.Second)
 	require.NoError(t, p.SaveAccessToken(expiration, "Bearer", "new-keyring", false))
+	persistedTree, err := toml.LoadFile(path)
+	require.NoError(t, err)
+	require.True(t, persistedTree.Has("target'profile"))
+	require.False(t, persistedTree.Has("TaRgEt'PrOfIlE"), "writes must keep the existing case-insensitive profile identity")
 	require.Equal(t, "active-token", viper.GetString("active.access-token"))
 	require.Equal(t, "active", viper.GetString("current-profile"))
 	require.Empty(t, viper.GetString(name+".access-token"))
