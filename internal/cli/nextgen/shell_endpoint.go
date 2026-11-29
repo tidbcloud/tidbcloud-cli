@@ -35,7 +35,7 @@ const privateEndpointLookupTimeout = 30 * time.Second
 
 func parseEndpointAddress(address string) (string, error) {
 	host, port, err := net.SplitHostPort(address)
-	if err != nil || host == "" || strings.ContainsAny(host, "/\\?#@ \t\r\n") {
+	if err != nil || host == "" || strings.ContainsAny(host, "/\\?#@ \t\r\n") || util.SanitizeTerminalText(host) != host {
 		return "", fmt.Errorf("--endpoint must be host:port, without a URL scheme or path")
 	}
 	number, err := strconv.ParseUint(port, 10, 16)
@@ -151,7 +151,7 @@ func resolvePrivateEndpoint(endpoints []api.TidbEndpoint, address string, select
 	if len(endpoints) > 1 {
 		addresses := make([]string, 0, len(endpoints))
 		for _, endpoint := range endpoints {
-			addresses = append(addresses, net.JoinHostPort(endpoint.GetHost(), strconv.Itoa(int(endpoint.GetPort()))))
+			addresses = append(addresses, util.SanitizeTerminalText(net.JoinHostPort(endpoint.GetHost(), strconv.Itoa(int(endpoint.GetPort())))))
 		}
 		if selectEndpoint == nil {
 			return nil, fmt.Errorf("multiple PRIVATE_ENDPOINT addresses are available; specify --endpoint with one of: %s", strings.Join(addresses, ", "))

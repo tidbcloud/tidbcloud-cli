@@ -113,7 +113,7 @@ func publicEndpointActionCmd(h *internal.Helper, plan planSpec, enabled bool, se
 			if format == output.JsonFormat {
 				return output.PrintJson(h.IOStreams.Out, setting)
 			}
-			fmt.Fprintln(h.IOStreams.Out, color.GreenString("%s request accepted for the public endpoint of instance %s", actionTitle, id))
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString("%s request accepted for the public endpoint of instance %s", actionTitle, util.SanitizeTerminalText(id)))
 			return nil
 		},
 	}
@@ -129,7 +129,7 @@ func publicEndpointActionCmd(h *internal.Helper, plan planSpec, enabled bool, se
 
 func confirmDisablePublicEndpoint(id string) error {
 	var answer string
-	prompt := &survey.Input{Message: fmt.Sprintf("Disabling the public endpoint of instance %s interrupts public connections. Type %s to confirm:", id, color.HiBlueString("yes"))}
+	prompt := &survey.Input{Message: fmt.Sprintf("Disabling the public endpoint of instance %s interrupts public connections. Type %s to confirm:", util.SanitizeTerminalText(id), color.HiBlueString("yes"))}
 	if err := survey.AskOne(prompt, &answer); err != nil {
 		if err == terminal.InterruptErr {
 			return util.InterruptError

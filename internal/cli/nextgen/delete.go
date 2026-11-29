@@ -28,6 +28,10 @@ import (
 )
 
 func deleteCmd(h *internal.Helper, plan planSpec) *cobra.Command {
+	return deleteCmdWithConfirm(h, plan, confirmDeleteInstance)
+}
+
+func deleteCmdWithConfirm(h *internal.Helper, plan planSpec, confirm func(string) error) *cobra.Command {
 	var force bool
 	command := &cobra.Command{
 		Use:   "delete",
@@ -51,20 +55,12 @@ func deleteCmd(h *internal.Helper, plan planSpec) *cobra.Command {
 			}
 
 			if !force {
-				target := fmt.Sprintf("%q (ID: %s, region: %s)", instance.GetDisplayName(), id, instance.GetRegionId())
+				target := util.SanitizeTerminalText(fmt.Sprintf("%q (ID: %s, region: %s)", instance.GetDisplayName(), id, instance.GetRegionId()))
 				if !h.IOStreams.CanPrompt {
 					return fmt.Errorf("the terminal doesn't support prompts; verify instance %s and use --%s to delete it", target, flag.Force)
 				}
-				var answer string
-				prompt := &survey.Input{Message: fmt.Sprintf("Permanently delete instance %s? Type %s to confirm:", target, color.HiBlueString("yes"))}
-				if err := survey.AskOne(prompt, &answer); err != nil {
-					if err == terminal.InterruptErr {
-						return util.InterruptError
-					}
+				if err := confirm(target); err != nil {
 					return err
-				}
-				if answer != "yes" {
-					return fmt.Errorf("incorrect confirmation string; skipping instance deletion")
 				}
 			}
 
@@ -79,4 +75,19 @@ func deleteCmd(h *internal.Helper, plan planSpec) *cobra.Command {
 	command.Flags().BoolVar(&force, flag.Force, false, "Delete the instance without confirmation.")
 	_ = command.MarkFlagRequired(flag.ClusterID)
 	return command
+}
+
+func confirmDeleteInstance(target string) error {
+	var answer string
+	prompt := &survey.Input{Message: fmt.Sprintf("Permanently delete instance %s? Type %s to confirm:", target, color.HiBlueString("yes"))}
+	if err := survey.AskOne(prompt, &answer); err != nil {
+		if err == terminal.InterruptErr {
+			return util.InterruptError
+		}
+		return err
+	}
+	if answer != "yes" {
+		return fmt.Errorf("incorrect confirmation string; skipping instance deletion")
+	}
+	return nil
 }

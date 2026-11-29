@@ -123,7 +123,7 @@ func passwordCmdWithDependencies(h *internal.Helper, plan planSpec, selectInstan
 			if err := client.ResetRootPassword(cmd.Context(), id, body); err != nil {
 				return err
 			}
-			fmt.Fprintln(h.IOStreams.Out, color.GreenString("Root password reset for instance %s", id))
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString("Root password reset for instance %s", util.SanitizeTerminalText(id)))
 			return nil
 		},
 	}

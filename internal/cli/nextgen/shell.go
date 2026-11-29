@@ -203,7 +203,7 @@ func shellCmdWithSelector(h *internal.Helper, plan planSpec, selectInstance inst
 				password = &value
 			}
 
-			if err := env.Set("PROMPT1", "%n@"+instance.DisplayName+"%R%#"); err != nil {
+			if err := env.Set("PROMPT1", "%n@"+util.SQLPromptName(instance.DisplayName)+"%R%#"); err != nil {
 				return err
 			}
 			tlsConfig := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: endpoint.GetHost(), RootCAs: roots}

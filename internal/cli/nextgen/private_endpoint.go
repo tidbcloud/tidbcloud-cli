@@ -215,7 +215,7 @@ func privateEndpointActionCmd(h *internal.Helper, plan planSpec, action string, 
 
 func confirmUnbindPrivateEndpoint(id, connectionID string) error {
 	var answer string
-	if err := survey.AskOne(&survey.Input{Message: fmt.Sprintf("Unbinding connection %s from instance %s interrupts private traffic. Type yes to confirm:", connectionID, id)}, &answer); err != nil {
+	if err := survey.AskOne(&survey.Input{Message: fmt.Sprintf("Unbinding connection %s from instance %s interrupts private traffic. Type yes to confirm:", util.SanitizeTerminalText(connectionID), util.SanitizeTerminalText(id))}, &answer); err != nil {
 		return err
 	}
 	if answer != "yes" {

@@ -25,6 +25,7 @@ import (
 	"github.com/tidbcloud/tidbcloud-cli/internal/output"
 	"github.com/tidbcloud/tidbcloud-cli/internal/service/cloud"
 	"github.com/tidbcloud/tidbcloud-cli/internal/telemetry"
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
 	api "github.com/tidbcloud/tidbcloud-cli/pkg/tidbcloud/v1beta2/nextgen"
 
 	"github.com/fatih/color"
@@ -188,7 +189,8 @@ func createCmd(h *internal.Helper, plan planSpec) *cobra.Command {
 			if format == output.JsonFormat {
 				return output.PrintJson(h.IOStreams.Out, instance)
 			}
-			fmt.Fprintf(h.IOStreams.Out, "%s\n", color.GreenString("Create request accepted for instance %s (state: %s)", instance.GetTidbId(), instance.GetState()))
+			message := fmt.Sprintf("Create request accepted for instance %s (state: %s)", instance.GetTidbId(), instance.GetState())
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString(util.SanitizeTerminalText(message)))
 			return nil
 		},
 	}
