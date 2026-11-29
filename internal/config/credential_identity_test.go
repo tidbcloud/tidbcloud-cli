@@ -54,10 +54,22 @@ func TestDeleteProfileRestoresAllCredentialsOnCommitFailure(t *testing.T) {
 }
 
 func TestOAuthAccountMatchesViperIdentity(t *testing.T) {
-	viper.Reset()
-	t.Cleanup(viper.Reset)
-	viper.Set("test.token-keyring-account", "TeSt")
-	require.Equal(t, "TeSt", oauthKeyringAccount("test"))
-	viper.Set("σ.token-keyring-account", "ς")
-	require.Equal(t, "σ", oauthKeyringAccount("σ"), "distinct Unicode profile must not select another profile's credential")
+	for _, tc := range []struct {
+		name, profile, marker, current, want string
+	}{
+		{name: "recorded account takes precedence", profile: "test", marker: "TeSt", current: "TEST", want: "TeSt"},
+		{name: "legacy current profile spelling", profile: "test", current: "TeSt", want: "TeSt"},
+		{name: "inactive profile keeps its own spelling", profile: "test", current: "Other", want: "test"},
+		{name: "unrelated marker is ignored", profile: "test", marker: "other", current: "TeSt", want: "TeSt"},
+		{name: "distinct Unicode marker is ignored", profile: "σ", marker: "ς", want: "σ"},
+		{name: "distinct Unicode current profile is ignored", profile: "σ", current: "ς", want: "σ"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			viper.Reset()
+			t.Cleanup(viper.Reset)
+			viper.Set(tc.profile+".token-keyring-account", tc.marker)
+			viper.Set("current-profile", tc.current)
+			require.Equal(t, tc.want, oauthKeyringAccount(tc.profile))
+		})
+	}
 }

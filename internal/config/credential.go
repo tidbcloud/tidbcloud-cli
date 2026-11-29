@@ -40,9 +40,12 @@ func systemTokenStore() tokenStore {
 // Record the exact Keyring account separately from Viper's case-insensitive
 // profile keys so switching profiles cannot lose a legacy account's spelling.
 func oauthKeyringAccount(profile string) string {
-	account := viper.GetString(profile + "." + prop.TokenKeyringAccount)
-	if account != "" && strings.ToLower(account) == strings.ToLower(profile) { //nolint:staticcheck // Viper distinguishes σ and ς; EqualFold does not.
-		return account
+	// Before account markers existed, current-profile retained the spelling
+	// used by Keyring even when an explicit -P selected the lowercase profile.
+	for _, account := range []string{viper.GetString(profile + "." + prop.TokenKeyringAccount), viper.GetString(prop.CurProfile)} {
+		if account != "" && strings.ToLower(account) == strings.ToLower(profile) { //nolint:staticcheck // Viper distinguishes σ and ς; EqualFold does not.
+			return account
+		}
 	}
 	return profile
 }
