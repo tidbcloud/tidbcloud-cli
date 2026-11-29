@@ -15,12 +15,14 @@
 package config
 
 import (
+	stderrors "errors"
 	"fmt"
 	"os"
 	"strings"
 
 	"github.com/tidbcloud/tidbcloud-cli/internal"
 	"github.com/tidbcloud/tidbcloud-cli/internal/config"
+	"github.com/tidbcloud/tidbcloud-cli/internal/config/store"
 	"github.com/tidbcloud/tidbcloud-cli/internal/flag"
 	"github.com/tidbcloud/tidbcloud-cli/internal/prop"
 	"github.com/tidbcloud/tidbcloud-cli/internal/util"
@@ -39,6 +41,10 @@ import (
 )
 
 func DeleteCmd(h *internal.Helper) *cobra.Command {
+	return deleteCmd(h, store.Delete)
+}
+
+func deleteCmd(h *internal.Helper, deleteToken func(string) error) *cobra.Command {
 	var force bool
 
 	var deleteCmd = &cobra.Command{
@@ -120,6 +126,14 @@ func DeleteCmd(h *internal.Helper) *cobra.Command {
 				} else {
 					t.Set(prop.CurProfile, newP)
 				}
+			}
+
+			// Keep the profile available for retry if Keyring cleanup fails.
+			if err := deleteToken(curProfileName); err != nil {
+				if !stderrors.Is(err, store.ErrNotSupported) {
+					return fmt.Errorf("failed to delete profile token: %w", err)
+				}
+				fmt.Fprintln(h.IOStreams.Err, "Warning: Keyring is not supported; any stored token could not be removed. Remove it manually if this profile previously used Keyring.")
 			}
 
 			fs := afero.NewOsFs()
