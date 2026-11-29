@@ -23,10 +23,12 @@ import (
 	"testing"
 
 	"github.com/tidbcloud/tidbcloud-cli/internal"
+	"github.com/tidbcloud/tidbcloud-cli/internal/config"
 	"github.com/tidbcloud/tidbcloud-cli/internal/config/store"
 	"github.com/tidbcloud/tidbcloud-cli/internal/iostream"
 	"github.com/tidbcloud/tidbcloud-cli/internal/util"
 
+	"github.com/pelletier/go-toml"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
 	"github.com/stretchr/testify/suite"
@@ -109,7 +111,7 @@ func (suite *DeleteConfigSuite) TestDeleteConfigArgs() {
 			err := viper.ReadInConfig()
 			assert.Nil(err)
 
-			cmd := deleteCmd(suite.h, func(string) error { return nil })
+			cmd := deleteCmd(suite.h, func(_ string, tree *toml.Tree) (bool, error) { return false, config.WriteConfig(tree) })
 			suite.h.IOStreams.Out.(*bytes.Buffer).Reset()
 			suite.h.IOStreams.Err.(*bytes.Buffer).Reset()
 			cmd.SetArgs(tt.args)
@@ -165,7 +167,7 @@ func (suite *DeleteConfigSuite) TestDeleteConfigWithActiveProfile() {
 
 	for _, tt := range tests {
 		suite.T().Run(tt.name, func(t *testing.T) {
-			cmd := deleteCmd(suite.h, func(string) error { return nil })
+			cmd := deleteCmd(suite.h, func(_ string, tree *toml.Tree) (bool, error) { return false, config.WriteConfig(tree) })
 			suite.h.IOStreams.Out.(*bytes.Buffer).Reset()
 			suite.h.IOStreams.Err.(*bytes.Buffer).Reset()
 			cmd.SetArgs(tt.args)
@@ -220,7 +222,7 @@ func (suite *DeleteConfigSuite) TestDeleteConfigWithSpecialCharactersSingleQuote
 
 	for _, tt := range tests {
 		suite.T().Run(tt.name, func(t *testing.T) {
-			cmd := deleteCmd(suite.h, func(string) error { return nil })
+			cmd := deleteCmd(suite.h, func(_ string, tree *toml.Tree) (bool, error) { return false, config.WriteConfig(tree) })
 			suite.h.IOStreams.Out.(*bytes.Buffer).Reset()
 			suite.h.IOStreams.Err.(*bytes.Buffer).Reset()
 			cmd.SetArgs(tt.args)
@@ -275,7 +277,7 @@ func (suite *DeleteConfigSuite) TestDeleteConfigWithSpecialCharactersDoubleQuote
 
 	for _, tt := range tests {
 		suite.T().Run(tt.name, func(t *testing.T) {
-			cmd := deleteCmd(suite.h, func(string) error { return nil })
+			cmd := deleteCmd(suite.h, func(_ string, tree *toml.Tree) (bool, error) { return false, config.WriteConfig(tree) })
 			suite.h.IOStreams.Out.(*bytes.Buffer).Reset()
 			suite.h.IOStreams.Err.(*bytes.Buffer).Reset()
 			cmd.SetArgs(tt.args)
@@ -317,7 +319,7 @@ func TestDeleteProfileKeyring(t *testing.T) {
 	}{
 		{name: "removes only the requested profile token", args: []string{"TeSt", "--force"}, tokenPresent: true, wantCalls: 1},
 		{name: "missing token is harmless", args: []string{"test", "--force"}, wantCalls: 1},
-		{name: "cleanup failure preserves profile", args: []string{"test", "--force"}, tokenPresent: true, deleteErr: cleanupErr, wantErr: "failed to delete profile token", wantCalls: 1},
+		{name: "cleanup failure preserves profile", args: []string{"test", "--force"}, tokenPresent: true, deleteErr: cleanupErr, wantErr: "keyring is locked", wantCalls: 1},
 		{name: "unsupported keyring warns without blocking configuration deletion", args: []string{"test", "--force"}, deleteErr: store.ErrNotSupported, wantWarning: true, wantCalls: 1},
 		{name: "unknown profile does not clean keyring", args: []string{"missing", "--force"}, wantErr: "does not exist"},
 		{name: "unconfirmed deletion does not clean keyring", args: []string{"test"}, wantErr: "doesn't support prompt"},
@@ -342,19 +344,22 @@ public-key = "other-public"
 				tokens["test"] = "test-token"
 			}
 			calls := 0
-			cmd := deleteCmd(h, func(profile string) error {
+			cmd := deleteCmd(h, func(profile string, tree *toml.Tree) (bool, error) {
 				calls++
 				require.Equal(t, "test", profile)
 				// Cleanup must happen before the configuration file is changed.
 				onDisk, err := os.ReadFile(path)
 				require.NoError(t, err)
 				require.Equal(t, before, onDisk)
+				if errors.Is(tt.deleteErr, store.ErrNotSupported) {
+					return true, config.WriteConfig(tree)
+				}
 				if tt.deleteErr != nil {
-					return tt.deleteErr
+					return false, tt.deleteErr
 				}
 				// store.Delete treats an absent credential as success.
 				delete(tokens, profile)
-				return nil
+				return false, config.WriteConfig(tree)
 			})
 			cmd.SilenceErrors = true
 			cmd.SilenceUsage = true

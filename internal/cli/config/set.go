@@ -26,8 +26,8 @@ import (
 
 	"github.com/fatih/color"
 	"github.com/juju/errors"
+	"github.com/pelletier/go-toml"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 func SetCmd(h *internal.Helper) *cobra.Command {
@@ -62,15 +62,14 @@ If not, the config in the active profile will be set`, prop.ProfileProperties())
 						return err
 					}
 				}
-				viper.Set(fmt.Sprintf("%s.%s", curP, propertyName), value)
+				if err := config.UpdateConfig(func(tree *toml.Tree) {
+					tree.SetPath([]string{curP, propertyName}, value)
+				}); err != nil {
+					return errors.Trace(err)
+				}
 				res = fmt.Sprintf("Set profile `%s` property `%s` to value `%s` successfully", curP, propertyName, redact.Value(propertyName, value))
 			} else {
 				return fmt.Errorf("unrecognized property `%s`, use `config set --help` to find available properties", propertyName)
-			}
-
-			err := viper.WriteConfig()
-			if err != nil {
-				return errors.Trace(err)
 			}
 
 			fmt.Fprintln(h.IOStreams.Out, color.GreenString(util.SanitizeTerminalText(res)))

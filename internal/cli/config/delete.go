@@ -15,14 +15,11 @@
 package config
 
 import (
-	stderrors "errors"
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/tidbcloud/tidbcloud-cli/internal"
 	"github.com/tidbcloud/tidbcloud-cli/internal/config"
-	"github.com/tidbcloud/tidbcloud-cli/internal/config/store"
 	"github.com/tidbcloud/tidbcloud-cli/internal/flag"
 	"github.com/tidbcloud/tidbcloud-cli/internal/prop"
 	"github.com/tidbcloud/tidbcloud-cli/internal/util"
@@ -31,7 +28,6 @@ import (
 	"github.com/AlecAivazis/survey/v2/terminal"
 	"github.com/fatih/color"
 	"github.com/pingcap/log"
-	"github.com/spf13/afero"
 	"go.uber.org/zap"
 
 	"github.com/juju/errors"
@@ -41,10 +37,10 @@ import (
 )
 
 func DeleteCmd(h *internal.Helper) *cobra.Command {
-	return deleteCmd(h, store.Delete)
+	return deleteCmd(h, config.DeleteProfile)
 }
 
-func deleteCmd(h *internal.Helper, deleteToken func(string) error) *cobra.Command {
+func deleteCmd(h *internal.Helper, deleteProfile func(string, *toml.Tree) (bool, error)) *cobra.Command {
 	var force bool
 
 	var deleteCmd = &cobra.Command{
@@ -128,26 +124,12 @@ func deleteCmd(h *internal.Helper, deleteToken func(string) error) *cobra.Comman
 				}
 			}
 
-			// Keep the profile available for retry if Keyring cleanup fails.
-			if err := deleteToken(curProfileName); err != nil {
-				if !stderrors.Is(err, store.ErrNotSupported) {
-					return fmt.Errorf("failed to delete profile token: %w", err)
-				}
+			unsupported, err := deleteProfile(curProfileName, t)
+			if err != nil {
+				return err
+			}
+			if unsupported {
 				fmt.Fprintln(h.IOStreams.Err, "Warning: Keyring is not supported; any stored token could not be removed. Remove it manually if this profile previously used Keyring.")
-			}
-
-			fs := afero.NewOsFs()
-			file, err := fs.OpenFile(viper.ConfigFileUsed(), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
-			if err != nil {
-				return errors.Trace(err)
-			}
-
-			defer file.Close()
-
-			s := t.String()
-			_, err = file.WriteString(s)
-			if err != nil {
-				return errors.Trace(err)
 			}
 
 			fmt.Fprintln(h.IOStreams.Out, color.GreenString("Profile %s deleted successfully", util.SanitizeTerminalText(curProfileName)))

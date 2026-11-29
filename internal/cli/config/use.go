@@ -25,8 +25,8 @@ import (
 	"github.com/tidbcloud/tidbcloud-cli/internal/util"
 
 	"github.com/fatih/color"
+	"github.com/pelletier/go-toml"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 func UseCmd(h *internal.Helper) *cobra.Command {
@@ -57,8 +57,7 @@ func SetProfile(out io.Writer, profileName string) error {
 		return err
 	}
 
-	viper.Set(prop.CurProfile, profileName)
-	err = viper.WriteConfig()
+	err = config.UpdateConfig(func(tree *toml.Tree) { tree.Set(prop.CurProfile, profileName) })
 	if err != nil {
 		return err
 	}
