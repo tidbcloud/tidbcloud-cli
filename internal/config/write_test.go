@@ -117,9 +117,13 @@ func TestWriteConfigFileReplacesWithoutTruncatingOldFile(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "config.toml")
 	before := []byte("old-private-key")
 	require.NoError(t, os.WriteFile(path, before, 0600))
-	old, err := os.Open(path)
-	require.NoError(t, err)
-	defer old.Close()
+	var old *os.File
+	if runtime.GOOS != "windows" {
+		var err error
+		old, err = os.Open(path)
+		require.NoError(t, err)
+		defer old.Close()
+	}
 	require.NoError(t, writeConfigFile(afero.NewOsFs(), path, []byte("new-private-key")))
 	after, err := os.ReadFile(path)
 	require.NoError(t, err)

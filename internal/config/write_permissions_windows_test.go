@@ -46,3 +46,22 @@ func TestWriteConfigPreservesWindowsDACL(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "new-private", string(contents))
 }
+
+func TestWriteConfigWindowsLockedTargetKeepsOldData(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "config.toml")
+	before := []byte("old-private")
+	require.NoError(t, os.WriteFile(path, before, 0600))
+	// Go's ordinary Windows file handles do not share delete/rename access.
+	locked, err := os.Open(path)
+	require.NoError(t, err)
+	defer locked.Close()
+	err = writeConfigFile(afero.NewOsFs(), path, []byte("new-private"))
+	require.Error(t, err)
+	contents, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.Equal(t, before, contents)
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "failed replacement must remove the temporary credential file")
+}
