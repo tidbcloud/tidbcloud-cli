@@ -22,6 +22,7 @@ import (
 	"github.com/tidbcloud/tidbcloud-cli/internal"
 	"github.com/tidbcloud/tidbcloud-cli/internal/config"
 	"github.com/tidbcloud/tidbcloud-cli/internal/prop"
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
 
 	"github.com/fatih/color"
 	"github.com/spf13/cobra"
@@ -64,6 +65,6 @@ func SetProfile(out io.Writer, profileName string) error {
 
 	fgGreen := color.New(color.FgGreen).SprintFunc()
 	hiGreen := color.New(color.FgHiCyan).SprintFunc()
-	fmt.Fprintf(out, "%s %s\n", fgGreen("Current profile has been changed to"), hiGreen(profileName))
+	fmt.Fprintf(out, "%s %s\n", fgGreen("Current profile has been changed to"), hiGreen(util.SanitizeTerminalText(profileName)))
 	return nil
 }

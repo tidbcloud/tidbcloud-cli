@@ -22,6 +22,7 @@ import (
 	"github.com/tidbcloud/tidbcloud-cli/internal/config"
 	"github.com/tidbcloud/tidbcloud-cli/internal/prop"
 	"github.com/tidbcloud/tidbcloud-cli/internal/redact"
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
 
 	"github.com/fatih/color"
 	"github.com/juju/errors"
@@ -72,7 +73,7 @@ If not, the config in the active profile will be set`, prop.ProfileProperties())
 				return errors.Trace(err)
 			}
 
-			fmt.Fprintln(h.IOStreams.Out, color.GreenString(res))
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString(util.SanitizeTerminalText(res)))
 			return nil
 		},
 	}

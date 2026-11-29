@@ -324,7 +324,7 @@ func waitStartOp(ctx context.Context, h *internal.Helper, d cloud.TiDBCloudClien
 		return err
 	}
 
-	fmt.Fprintln(h.IOStreams.Out, color.GreenString("Import task %s started.", *res.ImportId))
+	fmt.Fprintln(h.IOStreams.Out, color.GreenString("Import task %s started.", util.SanitizeTerminalText(*res.ImportId)))
 	return nil
 }
 
@@ -339,7 +339,7 @@ func spinnerWaitStartOp(ctx context.Context, h *internal.Helper, d cloud.TiDBClo
 				return
 			}
 
-			fmt.Fprintln(h.IOStreams.Out, color.GreenString("Import task %s started.", *res.ImportId))
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString("Import task %s started.", util.SanitizeTerminalText(*res.ImportId)))
 			errChan <- nil
 		}()
 

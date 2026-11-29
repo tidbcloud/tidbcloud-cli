@@ -114,7 +114,7 @@ func (d *downloadPool) Start() error {
 	if pathName == "" {
 		pathName = "current folder"
 	}
-	fmt.Fprintf(d.h.IOStreams.Out, "%s\n", color.GreenString("start to download files to "+pathName))
+	fmt.Fprintf(d.h.IOStreams.Out, "%s\n", color.GreenString("start to download files to "+util.SanitizeTerminalText(pathName)))
 	// start produce
 	go d.produce()
 	// start consumers:

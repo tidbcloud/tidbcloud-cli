@@ -279,7 +279,7 @@ func UpdateCmd(h *internal.Helper) *cobra.Command {
 				return errors.Trace(err)
 			}
 
-			fmt.Fprintln(h.IOStreams.Out, color.GreenString("SQL user %s is updated", userName))
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString("SQL user %s is updated", util.SanitizeTerminalText(userName)))
 			return nil
 		},
 	}

@@ -177,11 +177,11 @@ The connection forces the [ANSI SQL mode](https://dev.mysql.com/doc/refman/8.0/e
 			port = strconv.Itoa(int(*cluster.Endpoints.Public.Port))
 			if userName == "" {
 				userName = *cluster.UserPrefix + ".root"
-				fmt.Fprintln(h.IOStreams.Out, color.GreenString("Current user: ")+color.HiGreenString(userName))
+				fmt.Fprintln(h.IOStreams.Out, color.GreenString("Current user: ")+color.HiGreenString(util.SanitizeTerminalText(userName)))
 			}
 
 			// Set prompt style, see https://github.com/xo/usql/commit/d5db12eaa6fe48cd0a697831ad03d61611290576
-			err = env.Set("PROMPT1", "%n"+"@"+name+"%R%#")
+			err = env.Set("PROMPT1", "%n"+"@"+util.SQLPromptName(name)+"%R%#")
 			if err != nil {
 				return err
 			}

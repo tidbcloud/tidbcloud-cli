@@ -19,6 +19,8 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
+
 	"github.com/fatih/color"
 	"github.com/rodaine/table"
 )
@@ -45,7 +47,7 @@ func PrintHumanTable(out io.Writer, columns []Column, rows []Row) error {
 
 	c := make([]interface{}, len(columns))
 	for i, col := range columns {
-		c[i] = col
+		c[i] = util.SanitizeTerminalText(string(col))
 	}
 	tbl := table.New(c...)
 	tbl.WithHeaderFormatter(headerFmt)
@@ -53,7 +55,7 @@ func PrintHumanTable(out io.Writer, columns []Column, rows []Row) error {
 	for _, row := range rows {
 		r := make([]interface{}, len(row))
 		for i, col := range row {
-			r[i] = col
+			r[i] = util.SanitizeTerminalText(col)
 		}
 		tbl.AddRow(r...)
 	}

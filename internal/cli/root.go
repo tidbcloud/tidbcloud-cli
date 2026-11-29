@@ -109,7 +109,7 @@ func Execute(ctx context.Context) {
 	ctx = telemetry.NewTelemetryContext(ctx)
 	if err := rootCmd.ExecuteContext(ctx); err != nil {
 		telemetry.FinishTrackingCommand(telemetry.TrackOptions{Err: err})
-		fmt.Fprint(h.IOStreams.Out, color.RedString("Error: %s\n", redact.Text(err.Error())))
+		fmt.Fprint(h.IOStreams.Out, color.RedString("Error: %s\n", util.SanitizeTerminalText(redact.Text(err.Error()))))
 		if errors.Is(err, util.InterruptError) {
 			os.Exit(130)
 		}
@@ -177,7 +177,7 @@ func RootCmd(h *internal.Helper) *cobra.Command {
 					fmt.Fprintf(h.IOStreams.Out, "\n%s %s → %s\n",
 						color.YellowString("A new version of %s is available:", config.CliName),
 						color.CyanString(ver.Version),
-						color.CyanString(newRelease.Version))
+						color.CyanString(util.SanitizeTerminalText(newRelease.Version)))
 
 					if config.IsUnderTiUP {
 						fmt.Fprintln(h.IOStreams.Out, color.GreenString("Use \"tiup update cloud\" to update to the latest version"))
@@ -235,7 +235,7 @@ func initConfig() {
 	path := filepath.Join(home, config.HomePath)
 	err = os.MkdirAll(path, 0700)
 	if err != nil {
-		color.Red("Failed to create home directory: %s", err)
+		color.Red("Failed to create home directory: %s", util.SanitizeTerminalText(err.Error()))
 		os.Exit(1)
 	}
 	// The directory holds API keys. A failure (for example, a directory owned
@@ -251,14 +251,14 @@ func initConfig() {
 	if err != nil {
 		var existErr viper.ConfigFileAlreadyExistsError
 		if !errors.As(err, &existErr) {
-			color.Red("Failed to write config file: %s", err.Error())
+			color.Red("Failed to write config file: %s", util.SanitizeTerminalText(err.Error()))
 			os.Exit(1)
 		}
 	}
 
 	err = viper.ReadInConfig()
 	if err != nil {
-		color.Red("Failed to read config file: %s", err.Error())
+		color.Red("Failed to read config file: %s", util.SanitizeTerminalText(err.Error()))
 		os.Exit(1)
 	}
 	// viper applies 0600 only when it creates the file; an existing file keeps

@@ -70,7 +70,7 @@ func LoginCmd(h *internal.Helper) *cobra.Command {
 			ctx := cmd.Context()
 
 			if config.GetPublicKey() != "" && config.GetPrivateKey() != "" {
-				color.HiYellow("\nDetect an API key already set in %s profile! Note it will take precedence over auth token\n\n", config.ActiveProfileName())
+				color.HiYellow("\nDetect an API key already set in %s profile! Note it will take precedence over auth token\n\n", util.SanitizeTerminalText(config.ActiveProfileName()))
 				prompt := &survey.Confirm{
 					Message: color.BlueString("The login will not take effect, continue to login?"),
 					Default: true,
@@ -123,18 +123,18 @@ func LoginCmd(h *internal.Helper) *cobra.Command {
 				fmt.Fprintln(h.IOStreams.Out, "Attempting to automatically open the authorization page in your default browser.")
 				fmt.Fprintln(h.IOStreams.Out, "If the browser does not open or you wish to use a different device to authorize this CLI, open the following URL:")
 				fmt.Fprintln(h.IOStreams.Out, "\n", result.VerificationURIComplete)
-				fmt.Fprintln(h.IOStreams.Out, "\n", "Confirmation Code: ", color.GreenString(result.UserCode))
+				fmt.Fprintln(h.IOStreams.Out, "\n", "Confirmation Code: ", color.GreenString(util.SanitizeTerminalText(result.UserCode)))
 				openCmd := util.OpenBrowser(runtime.GOOS, result.VerificationURIComplete)
 				stderr := bytes.Buffer{}
 				openCmd.Stderr = &stderr
 				err = openCmd.Run()
 				if err != nil {
-					fmt.Fprintf(h.IOStreams.Err, "\nFailed to open a browser: %s\n%s\n", err.Error(), stderr.String())
+					fmt.Fprintf(h.IOStreams.Err, "\nFailed to open a browser: %s\n%s\n", util.SanitizeTerminalText(err.Error()), util.SanitizeTerminalText(stderr.String()))
 				}
 			} else {
 				fmt.Fprintln(h.IOStreams.Out, "Please open the following URL in your browser:")
 				fmt.Fprintln(h.IOStreams.Out, "\n", result.VerificationURIComplete)
-				fmt.Fprintln(h.IOStreams.Out, "\n", "Confirmation Code: ", color.GreenString(result.UserCode))
+				fmt.Fprintln(h.IOStreams.Out, "\n", "Confirmation Code: ", color.GreenString(util.SanitizeTerminalText(result.UserCode)))
 			}
 
 			now := time.Now()

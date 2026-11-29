@@ -163,7 +163,7 @@ func DeleteCmd(h *internal.Helper) *cobra.Command {
 				return errors.Trace(err)
 			}
 
-			fmt.Fprintln(h.IOStreams.Out, color.GreenString("SQL user %s is deleted", userName))
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString("SQL user %s is deleted", util.SanitizeTerminalText(userName)))
 			return nil
 		},
 	}

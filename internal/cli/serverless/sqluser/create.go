@@ -227,7 +227,7 @@ func CreateCmd(h *internal.Helper) *cobra.Command {
 				return errors.Trace(err)
 			}
 
-			_, err = fmt.Fprintln(h.IOStreams.Out, color.GreenString("SQL user %s.%s is created", userPrefix, userName))
+			_, err = fmt.Fprintln(h.IOStreams.Out, color.GreenString("SQL user %s.%s is created", util.SanitizeTerminalText(userPrefix), util.SanitizeTerminalText(userName)))
 			if err != nil {
 				return err
 			}

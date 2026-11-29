@@ -20,6 +20,7 @@ import (
 	"github.com/tidbcloud/tidbcloud-cli/internal"
 	"github.com/tidbcloud/tidbcloud-cli/internal/config"
 	"github.com/tidbcloud/tidbcloud-cli/internal/prop"
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
 
 	"github.com/fatih/color"
 	"github.com/juju/errors"
@@ -45,9 +46,9 @@ func ListCmd(h *internal.Helper) *cobra.Command {
 			fmt.Fprintln(h.IOStreams.Out, "Profile Name")
 			for _, key := range profiles {
 				if key == curP {
-					fmt.Fprintln(h.IOStreams.Out, color.GreenString(key+"\t(active)"))
+					fmt.Fprintln(h.IOStreams.Out, color.GreenString(util.SanitizeTerminalText(key)+"\t(active)"))
 				} else {
-					fmt.Fprintln(h.IOStreams.Out, color.GreenString(key))
+					fmt.Fprintln(h.IOStreams.Out, color.GreenString(util.SanitizeTerminalText(key)))
 				}
 			}
 			return nil

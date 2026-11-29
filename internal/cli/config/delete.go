@@ -136,7 +136,7 @@ func DeleteCmd(h *internal.Helper) *cobra.Command {
 				return errors.Trace(err)
 			}
 
-			fmt.Fprintln(h.IOStreams.Out, color.GreenString("Profile %s deleted successfully", curProfileName))
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString("Profile %s deleted successfully", util.SanitizeTerminalText(curProfileName)))
 			return nil
 		},
 	}

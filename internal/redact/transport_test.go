@@ -201,3 +201,53 @@ func captureStdout(t *testing.T, f func()) string {
 	require.NoError(t, err)
 	return string(data)
 }
+
+func TestDownloadDebugNeverReadsOrEchoesStorageBody(t *testing.T) {
+	for _, status := range []int{http.StatusOK, http.StatusForbidden} {
+		for _, debug := range []bool{false, true} {
+			t.Run(fmt.Sprintf("status=%d/debug=%t", status, debug), func(t *testing.T) {
+				const body = `{"message":"canonical query: X-Amz-Signature=BODY_SIGNATURE"}`
+				stream := &trackedDownloadBody{Reader: strings.NewReader(body)}
+				original := http.DefaultTransport
+				http.DefaultTransport = downloadBodyTransport(func(r *http.Request) (*http.Response, error) {
+					return &http.Response{StatusCode: status, Status: http.StatusText(status), Proto: "HTTP/1.1",
+						Header: http.Header{"Content-Type": {"application/json"}}, Body: stream, ContentLength: int64(len(body)), Request: r}, nil
+				})
+				t.Cleanup(func() { http.DefaultTransport = original })
+				dump := captureStdout(t, func() {
+					response, err := util.GetResponse("https://storage.example/?X-Amz-Signature=URL_SIGNATURE", debug)
+					require.Zero(t, stream.reads, "debug must not consume the body")
+					if status != http.StatusOK {
+						require.Error(t, err)
+						require.Nil(t, response)
+						require.True(t, stream.closed)
+						return
+					}
+					require.NoError(t, err)
+					defer response.Body.Close()
+					data, err := io.ReadAll(response.Body)
+					require.NoError(t, err)
+					require.Equal(t, body, string(data))
+				})
+				require.NotContains(t, dump, "BODY_SIGNATURE")
+				require.NotContains(t, dump, "URL_SIGNATURE")
+				if debug {
+					require.Contains(t, dump, "Content-Type:")
+				}
+			})
+		}
+	}
+}
+
+type trackedDownloadBody struct {
+	*strings.Reader
+	reads  int
+	closed bool
+}
+
+func (b *trackedDownloadBody) Read(p []byte) (int, error) { b.reads++; return b.Reader.Read(p) }
+func (b *trackedDownloadBody) Close() error               { b.closed = true; return nil }
+
+type downloadBodyTransport func(*http.Request) (*http.Response, error)
+
+func (f downloadBodyTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }

@@ -79,3 +79,12 @@ func GetSelectedPLCAttachDomainType() (privatelink.PrivateLinkConnectionDomainTy
 	}
 	return resp.(privatelink.PrivateLinkConnectionDomainTypeEnum), nil
 }
+
+// sanitizedDomains is used only for display; requests keep the original values.
+func sanitizedDomains(domains []string) []string {
+	safe := make([]string, len(domains))
+	for i, domain := range domains {
+		safe[i] = util.SanitizeTerminalText(domain)
+	}
+	return safe
+}

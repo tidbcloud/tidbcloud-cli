@@ -17,6 +17,8 @@ package migration
 import (
 	"fmt"
 
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
+
 	"github.com/juju/errors"
 	"github.com/spf13/cobra"
 
@@ -112,7 +114,7 @@ func ResumeCmd(h *internal.Helper) *cobra.Command {
 				return errors.Trace(err)
 			}
 
-			fmt.Fprintf(h.IOStreams.Out, "migration %s resumed\n", migrationID)
+			fmt.Fprintf(h.IOStreams.Out, "migration %s resumed\n", util.SanitizeTerminalText(migrationID))
 			return nil
 		},
 	}

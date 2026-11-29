@@ -17,6 +17,8 @@ package changefeed
 import (
 	"fmt"
 
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
+
 	"github.com/juju/errors"
 	"github.com/spf13/cobra"
 	"github.com/tidbcloud/tidbcloud-cli/internal"
@@ -117,7 +119,7 @@ func ResumeCmd(h *internal.Helper) *cobra.Command {
 				return errors.Trace(err)
 			}
 
-			fmt.Fprintf(h.IOStreams.Out, "changefeed %s resumed\n", changefeedID)
+			fmt.Fprintf(h.IOStreams.Out, "changefeed %s resumed\n", util.SanitizeTerminalText(changefeedID))
 			return nil
 		},
 	}

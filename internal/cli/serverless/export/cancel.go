@@ -156,7 +156,7 @@ func CancelCmd(h *internal.Helper) *cobra.Command {
 				return errors.Trace(err)
 			}
 
-			_, err = fmt.Fprintln(h.IOStreams.Out, color.GreenString("export %s canceled", exportID))
+			_, err = fmt.Fprintln(h.IOStreams.Out, color.GreenString("export %s canceled", util.SanitizeTerminalText(exportID)))
 			if err != nil {
 				return err
 			}

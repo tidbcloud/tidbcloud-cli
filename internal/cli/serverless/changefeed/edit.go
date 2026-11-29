@@ -18,6 +18,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
+
 	"github.com/fatih/color"
 	"github.com/juju/errors"
 	"github.com/spf13/cobra"
@@ -227,7 +229,7 @@ func EditCmd(h *internal.Helper) *cobra.Command {
 			if err != nil {
 				return errors.Trace(err)
 			}
-			_, err = fmt.Fprintln(h.IOStreams.Out, color.GreenString("changefeed %s updated", changefeedID))
+			_, err = fmt.Fprintln(h.IOStreams.Out, color.GreenString("changefeed %s updated", util.SanitizeTerminalText(changefeedID)))
 			if err != nil {
 				return err
 			}
