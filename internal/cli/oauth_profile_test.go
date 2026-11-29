@@ -45,6 +45,8 @@ func TestOAuthExplicitProfilePreservesLegacyKeyringIdentity(t *testing.T) {
 	}
 	for _, selection := range []struct {
 		name, account, flag, active string
+		marker                      string
+		both                        bool
 	}{
 		{name: "mixed account/default profile", account: "TeSt", active: "TeSt"},
 		{name: "mixed account/lowercase -P", account: "TeSt", flag: "test", active: "test"},
@@ -52,6 +54,11 @@ func TestOAuthExplicitProfilePreservesLegacyKeyringIdentity(t *testing.T) {
 		{name: "lowercase account/default profile", account: "test", active: "TeSt"},
 		{name: "lowercase account/lowercase -P", account: "test", flag: "test", active: "test"},
 		{name: "lowercase account/mixed-case -P", account: "test", flag: "tEsT", active: "test"},
+		{name: "both accounts/default profile", account: "TeSt", active: "TeSt", both: true},
+		{name: "both accounts/lowercase -P", account: "test", flag: "test", active: "test", both: true},
+		{name: "both accounts/mixed-case -P", account: "test", flag: "tEsT", active: "test", both: true},
+		{name: "both accounts/mixed marker overrides -P", account: "TeSt", flag: "test", active: "test", marker: "TeSt", both: true},
+		{name: "both accounts/lowercase marker overrides default", account: "test", active: "TeSt", marker: "test", both: true},
 	} {
 		for _, action := range []string{"secure login", "plaintext login", "logout"} {
 			t.Run(selection.name+"/"+action, func(t *testing.T) {
@@ -73,7 +80,17 @@ private-key = "other-private"
 `), 0600))
 				viper.SetConfigFile(path)
 				require.NoError(t, viper.ReadInConfig())
+				if selection.marker != "" {
+					viper.Set("test.token-keyring-account", selection.marker)
+				}
 				require.NoError(t, store.Set(selection.account, "legacy-token"))
+				alternate := "test"
+				if selection.account == "test" {
+					alternate = "TeSt"
+				}
+				if selection.both {
+					require.NoError(t, store.Set(alternate, "older-token"))
+				}
 				require.NoError(t, store.Set("other", "other-token"))
 
 				requests := 0
@@ -137,12 +154,8 @@ private-key = "other-private"
 						require.False(t, persisted.IsSet("test.token-expired-at"))
 					}
 				}
-				alternate := "test"
-				if selection.account == "test" {
-					alternate = "TeSt"
-				}
 				_, err = store.Get(alternate)
-				require.ErrorIs(t, err, keyring.ErrNotFound, "profile selection must not create a second account")
+				require.ErrorIs(t, err, keyring.ErrNotFound, "updates and logout must not leave another token for the same profile")
 				other, err := store.Get("other")
 				require.NoError(t, err)
 				require.Equal(t, "other-token", other)

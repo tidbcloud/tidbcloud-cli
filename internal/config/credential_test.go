@@ -214,35 +214,65 @@ func TestCredentialOperationsRestoreKeyringWhenConfigCommitFails(t *testing.T) {
 			viper.Reset()
 			t.Cleanup(viper.Reset)
 			path := filepath.Join(t.TempDir(), "config.toml")
-			before := []byte("current-profile = \"test\"\n[test]\naccess-token = \"old-plaintext\"\ntoken-type = \"OldType\"\n")
+			before := []byte("current-profile = \"TeSt\"\n[test]\naccess-token = \"old-plaintext\"\ntoken-type = \"OldType\"\n[other]\nprivate-key = \"other-private\"\n")
 			require.NoError(t, os.WriteFile(path, before, 0600))
 			viper.SetConfigFile(path)
 			require.NoError(t, viper.ReadInConfig())
 			require.NoError(t, store.Set("test", "old-keyring"))
+			require.NoError(t, store.Set("TeSt", "old-legacy-keyring"))
+			require.NoError(t, store.Set("other", "other-token"))
 			require.NoError(t, os.Chmod(path, 0400))
 			t.Cleanup(func() { _ = os.Chmod(path, 0600) })
 			p := &Profile{name: "test"}
-			var err error
-			switch scenario {
-			case "save secure", "save plaintext":
-				err = p.SaveAccessToken(time.Now().Add(time.Hour), "NewType", "new-token", scenario == "save plaintext")
-			case "logout":
-				err = p.DeleteAccessToken()
-			case "delete profile":
-				tree, loadErr := toml.TreeFromMap(viper.AllSettings())
-				require.NoError(t, loadErr)
-				require.NoError(t, tree.Delete("test"))
-				_, err = DeleteProfile("test", tree)
+			act := func() error {
+				switch scenario {
+				case "save secure", "save plaintext":
+					return p.SaveAccessToken(time.Now().Add(time.Hour), "NewType", "new-token", scenario == "save plaintext")
+				case "logout":
+					return p.DeleteAccessToken()
+				case "delete profile":
+					tree, loadErr := toml.TreeFromMap(viper.AllSettings())
+					require.NoError(t, loadErr)
+					require.NoError(t, tree.Delete("test"))
+					_, err := DeleteProfile("test", tree)
+					return err
+				}
+				panic("unexpected credential operation")
 			}
+			err := act()
 			require.ErrorIs(t, err, os.ErrPermission)
 			token, err := store.Get("test")
 			require.NoError(t, err)
 			require.Equal(t, "old-keyring", token)
+			legacy, err := store.Get("TeSt")
+			require.NoError(t, err)
+			require.Equal(t, "old-legacy-keyring", legacy)
 			require.Equal(t, "old-plaintext", viper.GetString("test.access-token"))
 			require.Equal(t, "OldType", viper.GetString("test.token-type"))
 			after, err := os.ReadFile(path)
 			require.NoError(t, err)
 			require.Equal(t, before, after)
+			require.False(t, viper.IsSet("test.token-keyring-account"))
+			require.Equal(t, "TeSt", viper.GetString("current-profile"))
+
+			// A retry must succeed using the restored exact account and remove
+			// its aliases, rather than selecting the older credential.
+			require.NoError(t, os.Chmod(path, 0600))
+			require.NoError(t, act())
+			_, err = store.Get("TeSt")
+			require.ErrorIs(t, err, keyring.ErrNotFound)
+			token, err = store.Get("test")
+			if scenario == "save secure" {
+				require.NoError(t, err)
+				require.Equal(t, "new-token", token)
+				require.Equal(t, "test", viper.GetString("test.token-keyring-account"))
+			} else {
+				require.ErrorIs(t, err, keyring.ErrNotFound)
+			}
+			other, err := store.Get("other")
+			require.NoError(t, err)
+			require.Equal(t, "other-token", other)
+			require.Equal(t, "other-private", viper.GetString("other.private-key"))
 		})
 	}
 }

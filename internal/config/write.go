@@ -27,6 +27,7 @@ import (
 	"github.com/pelletier/go-toml"
 	"github.com/spf13/afero"
 	"github.com/spf13/viper"
+	"github.com/zalando/go-keyring"
 )
 
 // UpdateConfig stages changes without modifying Viper until the file is committed.
@@ -48,7 +49,23 @@ func WriteConfig(tree *toml.Tree) error {
 	if previous != name && tree.HasPath([]string{name, prop.TokenType}) &&
 		tree.GetPath([]string{name, prop.TokenKeyringAccount}) == nil &&
 		tree.GetPath([]string{name, prop.AccessToken}) == nil {
-		tree.SetPath([]string{name, prop.TokenKeyringAccount}, previous)
+		selected := previous
+		// An explicit -P may have selected the lowercase legacy account while
+		// current-profile still retains a different spelling of the same profile.
+		if active := ActiveProfileName(); strings.ToLower(active) == name { //nolint:staticcheck // Match Viper's identity rather than EqualFold's Unicode equivalence.
+			selected = active
+		}
+		account, lookupErr := findStoredOAuthKeyringAccount(oauthKeyringAccounts(selected))
+		switch {
+		case lookupErr == nil:
+			tree.SetPath([]string{name, prop.TokenKeyringAccount}, account)
+		case errors.Is(lookupErr, keyring.ErrNotFound):
+			tree.SetPath([]string{name, prop.TokenKeyringAccount}, previous)
+		case tree.Get(prop.CurProfile) != previous:
+			// Do not lose the legacy spelling on a switch when the account
+			// cannot be resolved. Ordinary updates can leave it unmarked.
+			return fmt.Errorf("failed to resolve previous profile token: %w", lookupErr)
+		}
 	}
 	data, err := tree.ToTomlString()
 	if err != nil {

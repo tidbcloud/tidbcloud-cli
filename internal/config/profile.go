@@ -178,7 +178,7 @@ func (p *Profile) SaveAccessToken(expireAt time.Time, tokenType string, token st
 	if !insecureStorageUsed {
 		next = &token
 	}
-	_, err = changeToken(account, next, insecureStorageUsed, tree, systemTokenStore(), WriteConfig)
+	_, err = changeProfileTokens(p.name, account, next, insecureStorageUsed, tree, systemTokenStore(), WriteConfig)
 	return err
 }
 
@@ -213,7 +213,6 @@ func DeleteAccessToken() error {
 	return activeProfile.DeleteAccessToken()
 }
 func (p *Profile) DeleteAccessToken() error {
-	account := storedOAuthKeyringAccount(p.name)
 	tree, err := toml.TreeFromMap(viper.AllSettings())
 	if err != nil {
 		return err
@@ -227,6 +226,6 @@ func (p *Profile) DeleteAccessToken() error {
 			}
 		}
 	}
-	_, err = changeToken(account, nil, true, tree, systemTokenStore(), WriteConfig)
+	_, err = changeProfileTokens(p.name, "", nil, true, tree, systemTokenStore(), WriteConfig)
 	return err
 }
