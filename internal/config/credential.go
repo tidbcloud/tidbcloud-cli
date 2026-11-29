@@ -50,6 +50,20 @@ func oauthKeyringAccount(profile string) string {
 	return profile
 }
 
+// Old logins with an explicit -P could store the token under the lowercase
+// account while current-profile kept its original spelling. Only a missing
+// preferred account permits fallback; other errors are handled by the caller.
+func storedOAuthKeyringAccount(profile string) string {
+	account := oauthKeyringAccount(profile)
+	canonical := strings.ToLower(profile)
+	if account != canonical {
+		if _, err := store.Get(account); errors.Is(err, keyring.ErrNotFound) {
+			return canonical
+		}
+	}
+	return account
+}
+
 // changeToken keeps the old credential in memory until the configuration commit.
 // This handles returned errors, not process crashes or concurrent CLI writers.
 func changeToken(profile string, next *string, allowUnsupported bool, tree *toml.Tree, tokens tokenStore, write func(*toml.Tree) error) (bool, error) {

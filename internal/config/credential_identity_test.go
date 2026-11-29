@@ -15,8 +15,11 @@
 package config
 
 import (
+	"errors"
 	"os"
 	"testing"
+
+	"github.com/tidbcloud/tidbcloud-cli/internal/config/store"
 
 	"github.com/pelletier/go-toml"
 	"github.com/spf13/viper"
@@ -72,4 +75,20 @@ func TestOAuthAccountMatchesViperIdentity(t *testing.T) {
 			require.Equal(t, tc.want, oauthKeyringAccount(tc.profile))
 		})
 	}
+}
+
+func TestStoredOAuthAccountDoesNotFallbackOnBackendFailure(t *testing.T) {
+	if err := store.AssertKeyringSupported(); err != nil {
+		t.Skip("OS Keyring prerequisites unavailable")
+	}
+	keyring.MockInitWithError(errors.New("keyring locked"))
+	t.Cleanup(keyring.MockInit)
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	viper.Set("current-profile", "TeSt")
+
+	require.Equal(t, "TeSt", storedOAuthKeyringAccount("test"), "only ErrNotFound may change the selected account")
+	p := &Profile{name: "test"}
+	_, err := p.GetAccessToken()
+	require.ErrorContains(t, err, "keyring locked")
 }

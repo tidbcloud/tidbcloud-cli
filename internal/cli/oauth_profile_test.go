@@ -43,9 +43,18 @@ func TestOAuthExplicitProfilePreservesLegacyKeyringIdentity(t *testing.T) {
 	if err := store.AssertKeyringSupported(); err != nil {
 		t.Skip("OS Keyring prerequisites unavailable")
 	}
-	for _, profileFlag := range []string{"test", "tEsT"} {
+	for _, selection := range []struct {
+		name, account, flag, active string
+	}{
+		{name: "mixed account/default profile", account: "TeSt", active: "TeSt"},
+		{name: "mixed account/lowercase -P", account: "TeSt", flag: "test", active: "test"},
+		{name: "mixed account/mixed-case -P", account: "TeSt", flag: "tEsT", active: "test"},
+		{name: "lowercase account/default profile", account: "test", active: "TeSt"},
+		{name: "lowercase account/lowercase -P", account: "test", flag: "test", active: "test"},
+		{name: "lowercase account/mixed-case -P", account: "test", flag: "tEsT", active: "test"},
+	} {
 		for _, action := range []string{"secure login", "plaintext login", "logout"} {
-			t.Run(profileFlag+"/"+action, func(t *testing.T) {
+			t.Run(selection.name+"/"+action, func(t *testing.T) {
 				keyring.MockInit()
 				t.Cleanup(keyring.MockInit)
 				viper.Reset()
@@ -64,7 +73,7 @@ private-key = "other-private"
 `), 0600))
 				viper.SetConfigFile(path)
 				require.NoError(t, viper.ReadInConfig())
-				require.NoError(t, store.Set("TeSt", "legacy-token"))
+				require.NoError(t, store.Set(selection.account, "legacy-token"))
 				require.NoError(t, store.Set("other", "other-token"))
 
 				requests := 0
@@ -72,7 +81,7 @@ private-key = "other-private"
 				t.Cleanup(func() { http.DefaultTransport = originalTransport })
 				http.DefaultTransport = oauthProfileTransport(func(req *http.Request) (*http.Response, error) {
 					requests++
-					require.Equal(t, "test", config.ActiveProfileName(), "the root command must normalize the explicit -P value")
+					require.Equal(t, selection.active, config.ActiveProfileName(), "the root command must select the expected profile")
 					require.Equal(t, "oauth.example.test", req.URL.Host)
 					require.Equal(t, http.MethodPost, req.Method)
 					body := "{}"
@@ -95,7 +104,10 @@ private-key = "other-private"
 						Header: http.Header{"Content-Type": {"application/json"}},
 						Body:   io.NopCloser(strings.NewReader(body))}, nil
 				})
-				args := []string{"auth", "login", "-P", profileFlag}
+				args := []string{"auth", "login"}
+				if selection.flag != "" {
+					args = append(args, "-P", selection.flag)
+				}
 				if action == "plaintext login" {
 					args = append(args, "--insecure-storage")
 				} else if action == "logout" {
@@ -108,11 +120,11 @@ private-key = "other-private"
 				persisted := viper.New()
 				persisted.SetConfigFile(path)
 				require.NoError(t, persisted.ReadInConfig())
-				token, err := store.Get("TeSt")
+				token, err := store.Get(selection.account)
 				if action == "secure login" {
 					require.NoError(t, err)
 					require.Equal(t, "new-token", token)
-					require.Equal(t, "TeSt", persisted.GetString("test.token-keyring-account"))
+					require.Equal(t, selection.account, persisted.GetString("test.token-keyring-account"))
 					require.Empty(t, persisted.GetString("test.access-token"))
 				} else {
 					require.ErrorIs(t, err, keyring.ErrNotFound, "the legacy credential must be removed")
@@ -125,8 +137,12 @@ private-key = "other-private"
 						require.False(t, persisted.IsSet("test.token-expired-at"))
 					}
 				}
-				_, err = store.Get("test")
-				require.ErrorIs(t, err, keyring.ErrNotFound, "explicit -P must not create a second account")
+				alternate := "test"
+				if selection.account == "test" {
+					alternate = "TeSt"
+				}
+				_, err = store.Get(alternate)
+				require.ErrorIs(t, err, keyring.ErrNotFound, "profile selection must not create a second account")
 				other, err := store.Get("other")
 				require.NoError(t, err)
 				require.Equal(t, "other-token", other)

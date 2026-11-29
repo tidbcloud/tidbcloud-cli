@@ -150,7 +150,7 @@ func SaveAccessToken(expireAt time.Time, tokenType string, token string, insecur
 	return activeProfile.SaveAccessToken(expireAt, tokenType, token, insecureStorageUsed)
 }
 func (p *Profile) SaveAccessToken(expireAt time.Time, tokenType string, token string, insecureStorageUsed bool) error {
-	account := oauthKeyringAccount(p.name)
+	account := storedOAuthKeyringAccount(p.name)
 	tree, err := toml.TreeFromMap(viper.AllSettings())
 	if err != nil {
 		return err
@@ -191,7 +191,7 @@ func (p *Profile) GetAccessToken() (string, error) {
 		return token, nil
 	}
 
-	return store.Get(oauthKeyringAccount(p.name))
+	return store.Get(storedOAuthKeyringAccount(p.name))
 }
 
 func ValidateToken() error {
@@ -213,7 +213,7 @@ func DeleteAccessToken() error {
 	return activeProfile.DeleteAccessToken()
 }
 func (p *Profile) DeleteAccessToken() error {
-	account := oauthKeyringAccount(p.name)
+	account := storedOAuthKeyringAccount(p.name)
 	tree, err := toml.TreeFromMap(viper.AllSettings())
 	if err != nil {
 		return err
