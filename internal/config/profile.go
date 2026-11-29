@@ -102,17 +102,10 @@ func (p *Profile) GetPublicKey() (publicKey string) {
 	return
 }
 
-func GetPrivateKey() (string, error) { return activeProfile.GetPrivateKey() }
-func (p *Profile) GetPrivateKey() (string, error) {
-	if viper.GetBool(fmt.Sprintf("%s.%s", p.name, prop.PrivateKeyInKeyring)) {
-		value, err := store.GetPrivateKey(strings.ToLower(p.name))
-		if err != nil {
-			return "", fmt.Errorf("failed to load API private key from Keyring: %w", err)
-		}
-		return value, nil
-	}
-	// Existing plaintext profiles remain readable until explicitly migrated.
-	return viper.GetString(fmt.Sprintf("%s.%s", p.name, prop.PrivateKey)), nil
+func GetPrivateKey() (privateKey string) { return activeProfile.GetPrivateKey() }
+func (p *Profile) GetPrivateKey() (privateKey string) {
+	privateKey = viper.GetString(fmt.Sprintf("%s.%s", p.name, prop.PrivateKey))
+	return
 }
 
 func GetServerlessEndpoint() (apiUrl string) { return activeProfile.GetServerlessEndpoint() }

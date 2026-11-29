@@ -62,31 +62,6 @@ ticloud auth login
 
 > :information_source: The config name **MUST NOT** contain '.'
 
-New API private keys are stored in the operating system Keyring by default.
-Configuration files keep a storage marker instead of the private key. If Keyring
-is unavailable, the operation fails without changing the previous credentials.
-For headless environments, `config create` and `config set private-key` accept
-`--insecure-storage` to explicitly store the key in plaintext.
-
-Existing plaintext profiles remain readable. Migrate one without putting its
-private key into command-line arguments:
-
-```shell
-ticloud config migrate                 # active profile
-ticloud config migrate my-profile      # named profile
-```
-
-Migration removes the plaintext key only after Keyring storage succeeds. Failed
-configuration writes restore the previous Keyring value. Clearing a protected
-key or switching it to plaintext requires access to its existing Keyring entry.
-Deleting a profile cleans its OAuth token and API private key; unsupported
-Keyring environments warn when credential cleanup cannot be performed.
-
-Older CLI versions cannot read the new Keyring-backed API keys. Before
-downgrading, configure a compatible profile explicitly. Keyring and configuration
-updates recover from returned errors, but do not provide crash recovery or
-coordination between simultaneous CLI writers.
-
 ### Create a cluster
 
 ```shell

@@ -36,7 +36,6 @@ const (
 	TokenType           string = "token-type"
 	AccessToken         string = "access-token"
 	TokenKeyringAccount string = "token-keyring-account"
-	PrivateKeyInKeyring string = "private-key-in-keyring"
 )
 
 func GlobalProperties() []string {

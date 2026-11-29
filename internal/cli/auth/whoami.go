@@ -108,11 +108,7 @@ func WhoamiCmd(h *internal.Helper) *cobra.Command {
 			fmt.Fprintln(h.IOStreams.Out, "User Name:", util.SanitizeTerminalText(userInfo.Username))
 			fmt.Fprintln(h.IOStreams.Out, "Org Name:", util.SanitizeTerminalText(orgInfo.Orgname))
 
-			privateKey, err := config.GetPrivateKey()
-			if err != nil {
-				return err
-			}
-			if config.GetPublicKey() != "" && privateKey != "" {
+			if config.GetPublicKey() != "" && config.GetPrivateKey() != "" {
 				color.HiYellow("\nDetect an API key already set in %s profile! Note it will take precedence over auth token.", util.SanitizeTerminalText(config.ActiveProfileName()))
 				color.HiYellow(fmt.Sprintf("Use `%s config create --profile-name <profile-name>` to create a new profile and login again.", config.CliName))
 			}

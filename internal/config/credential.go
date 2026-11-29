@@ -37,10 +37,6 @@ func systemTokenStore() tokenStore {
 	return tokenStore{get: store.Get, set: store.Set, remove: store.Delete}
 }
 
-func systemPrivateKeyStore() tokenStore {
-	return tokenStore{get: store.GetPrivateKey, set: store.SetPrivateKey, remove: store.DeletePrivateKey}
-}
-
 // Record the exact Keyring account separately from Viper's case-insensitive
 // profile keys so switching profiles cannot lose a legacy account's spelling.
 func oauthKeyringAccount(profile string) string {
@@ -51,44 +47,6 @@ func oauthKeyringAccount(profile string) string {
 	return profile
 }
 
-// SavePrivateKey stores API secrets in Keyring unless plaintext was explicitly
-// requested. The staged tree can also contain a newly created profile.
-func SavePrivateKey(profile, value string, insecure bool, tree *toml.Tree) error {
-	return savePrivateKey(profile, value, insecure, tree, systemPrivateKeyStore(), WriteConfig)
-}
-
-func savePrivateKey(profile, value string, insecure bool, tree *toml.Tree, keys tokenStore, write func(*toml.Tree) error) error {
-	profile = strings.ToLower(profile)
-	path := []string{profile, prop.PrivateKey}
-	marker := []string{profile, prop.PrivateKeyInKeyring}
-	wasProtected, _ := tree.GetPath(marker).(bool)
-	for _, p := range [][]string{path, marker} {
-		if tree.HasPath(p) {
-			if err := tree.DeletePath(p); err != nil {
-				return err
-			}
-		}
-	}
-	var next *string
-	if value != "" {
-		if insecure {
-			tree.SetPath(path, value)
-		} else {
-			tree.SetPath(marker, true)
-			next = &value
-		}
-	}
-	// A legacy plaintext profile has no API secret in this Keyring namespace.
-	// Explicit plaintext writes and clearing it must also work on headless hosts.
-	if !wasProtected && (insecure || value == "") {
-		return write(tree)
-	}
-	// A protected key must be removed successfully before switching storage or
-	// clearing its reference; never silently orphan it on an unsupported host.
-	_, err := changeToken(profile, next, false, tree, keys, write)
-	return err
-}
-
 // changeToken keeps the old credential in memory until the configuration commit.
 // This handles returned errors, not process crashes or concurrent CLI writers.
 func changeToken(profile string, next *string, allowUnsupported bool, tree *toml.Tree, tokens tokenStore, write func(*toml.Tree) error) (bool, error) {
@@ -97,7 +55,7 @@ func changeToken(profile string, next *string, allowUnsupported bool, tree *toml
 		return true, write(tree)
 	}
 	if readErr != nil && !errors.Is(readErr, keyring.ErrNotFound) {
-		return false, fmt.Errorf("failed to read previous profile credential: %w", readErr)
+		return false, fmt.Errorf("failed to read previous profile token: %w", readErr)
 	}
 	restore := func(cause error) error {
 		var err error
@@ -107,7 +65,7 @@ func changeToken(profile string, next *string, allowUnsupported bool, tree *toml
 			err = tokens.remove(profile)
 		}
 		if err != nil {
-			return errors.Join(cause, fmt.Errorf("failed to restore previous profile credential: %w", err))
+			return errors.Join(cause, fmt.Errorf("failed to restore previous profile token: %w", err))
 		}
 		return cause
 	}
@@ -124,7 +82,7 @@ func changeToken(profile string, next *string, allowUnsupported bool, tree *toml
 		return false, err
 	}
 	if err != nil {
-		return false, restore(fmt.Errorf("failed to update profile credential: %w", err))
+		return false, restore(fmt.Errorf("failed to update profile token: %w", err))
 	}
 	if err := write(tree); err != nil {
 		return false, restore(err)
@@ -135,10 +93,10 @@ func changeToken(profile string, next *string, allowUnsupported bool, tree *toml
 // DeleteProfile commits the staged profile deletion together with Keyring cleanup.
 // The boolean reports an unsupported Keyring so the caller can warn the user.
 func DeleteProfile(profile string, tree *toml.Tree) (bool, error) {
-	return deleteProfileCredentials(profile, tree, systemTokenStore(), systemPrivateKeyStore(), WriteConfig)
+	return deleteProfileCredentials(profile, tree, systemTokenStore(), WriteConfig)
 }
 
-func deleteProfileCredentials(profile string, tree *toml.Tree, tokens, privateKeys tokenStore, write func(*toml.Tree) error) (bool, error) {
+func deleteProfileCredentials(profile string, tree *toml.Tree, tokens tokenStore, write func(*toml.Tree) error) (bool, error) {
 	// Viper treats names case-insensitively, while Keyring accounts are exact.
 	// Older current-profile values and callers may retain their original case.
 	names := []string{strings.ToLower(profile)}
@@ -160,14 +118,10 @@ func deleteProfileCredentials(profile string, tree *toml.Tree, tokens, privateKe
 	unsupported := false
 	var remove func(int) error
 	remove = func(index int) error {
-		if index == len(names)*2 {
+		if index == len(names) {
 			return write(tree)
 		}
-		backend := tokens
-		if index >= len(names) {
-			backend = privateKeys
-		}
-		u, err := changeToken(names[index%len(names)], nil, true, tree, backend, func(*toml.Tree) error { return remove(index + 1) })
+		u, err := changeToken(names[index], nil, true, tree, tokens, func(*toml.Tree) error { return remove(index + 1) })
 		unsupported = unsupported || u
 		return err
 	}

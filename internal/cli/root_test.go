@@ -120,7 +120,7 @@ func (suite *RootCmdSuite) TestFlagProfile() {
 			cmd := RootCmd(suite.h)
 			suite.h.IOStreams.Out.(*bytes.Buffer).Reset()
 			suite.h.IOStreams.Err.(*bytes.Buffer).Reset()
-			cmd.SetArgs(append(tt.args, "--insecure-storage"))
+			cmd.SetArgs(tt.args)
 			err = cmd.Execute()
 
 			assert.Equal(tt.err, err)

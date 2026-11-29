@@ -58,11 +58,7 @@ func TestConfigCommandsKeepOldStateWhenWriteFails(t *testing.T) {
 			cmd := scenario.command(h)
 			cmd.SilenceErrors = true
 			cmd.SilenceUsage = true
-			args := scenario.args
-			if scenario.name != "switch profile" {
-				args = append(args, "--insecure-storage")
-			}
-			cmd.SetArgs(args)
+			cmd.SetArgs(scenario.args)
 			require.Error(t, cmd.Execute())
 			require.NotContains(t, h.IOStreams.Out.(*bytes.Buffer).String(), "successfully")
 			after, err := os.ReadFile(path)
@@ -85,7 +81,7 @@ func TestSetPreservesCaseInsensitiveLegacyProfile(t *testing.T) {
 	config.SetActiveProfile("TeSt")
 	h := &internal.Helper{IOStreams: iostream.Test()}
 	cmd := SetCmd(h)
-	cmd.SetArgs([]string{"private-key", "new-private", "--insecure-storage"})
+	cmd.SetArgs([]string{"private-key", "new-private"})
 	require.NoError(t, cmd.Execute())
 	persisted, err := toml.LoadFile(path)
 	require.NoError(t, err)
@@ -183,7 +179,6 @@ func TestDeleteUnicodeProfilesStayDistinct(t *testing.T) {
 	config.SetActiveProfile("ς")
 	for _, name := range []string{"σ", "ς"} {
 		require.NoError(t, store.Set(name, name+"-token"))
-		require.NoError(t, store.SetPrivateKey(name, name+"-private"))
 	}
 	h := &internal.Helper{IOStreams: iostream.Test()}
 	cmd := DeleteCmd(h)
@@ -192,9 +187,6 @@ func TestDeleteUnicodeProfilesStayDistinct(t *testing.T) {
 	other, err := store.Get("ς")
 	require.NoError(t, err)
 	require.Equal(t, "ς-token", other)
-	other, err = store.GetPrivateKey("ς")
-	require.NoError(t, err)
-	require.Equal(t, "ς-private", other)
 	require.Equal(t, "ς", viper.GetString("current-profile"))
 	require.True(t, viper.IsSet("ς"))
 	require.False(t, viper.IsSet("σ"))

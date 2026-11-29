@@ -27,7 +27,6 @@ ticloud config create [flags]
 
 ```
   -h, --help                  help for create
-      --insecure-storage      Save the API private key in plain text instead of Keyring.
       --private-key string    The private key of the TiDB Cloud API. (optional)
       --profile-name string   The name of the profile, must not contain periods.
       --public-key string     The public key of the TiDB Cloud API. (optional)
