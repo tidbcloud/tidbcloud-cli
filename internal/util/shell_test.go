@@ -261,3 +261,16 @@ func TestSQLDialogWithoutTimeoutPreservesContextAndErrors(t *testing.T) {
 	}
 	require.ErrorIs(t, runSQLDialog(parent, h, "dsn", "public.example.com:4000", 0), queryErr)
 }
+
+func TestSQLPromptNameCannotExpandServerTextIntoTerminalControls(t *testing.T) {
+	for _, name := range []string{
+		"cluster-%033]52;c;YXVkaXQ=%007",
+		"cluster-50%complete",
+		"正常名称",
+	} {
+		got := (&handler.Handler{}).Prompt(SQLPromptName(name))
+		require.Equal(t, name, got, "server percent directives must remain literal")
+		require.NotContains(t, got, "\x1b")
+	}
+	require.Equal(t, "cluster-name", (&handler.Handler{}).Prompt(SQLPromptName("cluster-\x1b[2Kname")))
+}

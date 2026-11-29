@@ -259,3 +259,9 @@ func connectionError(endpoint, dsn string, err error) error {
 	}
 	return &maskedConnectionError{message: message + ": " + redact.Text(detail), cause: err}
 }
+
+// SQLPromptName renders a resource name literally inside a usql prompt template.
+// usql can expand percent directives into terminal controls after sanitization.
+func SQLPromptName(name string) string {
+	return strings.ReplaceAll(SanitizeTerminalText(name), "%", "%%")
+}

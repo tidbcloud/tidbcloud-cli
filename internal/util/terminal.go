@@ -14,30 +14,8 @@
 
 package util
 
-import (
-	"regexp"
-	"strings"
-)
+import "github.com/tidbcloud/tidbcloud-cli/internal/terminal"
 
-// Terminal escape sequences are stripped whole so that neither the sequence
-// nor its payload (for example an OSC8 hyperlink URL) reaches the output.
-var (
-	oscSequence = regexp.MustCompile(`\x1b\][^\x07\x1b]*(\x07|\x1b\\)`)
-	csiSequence = regexp.MustCompile(`\x1b[[\][0-9;?]*[ -/]*[@-~]`)
-)
-
-// SanitizeTerminalText removes ANSI escape sequences and C0/C1 control
-// characters from server-provided text before printing, preventing terminal
-// escape injection (OSC8 hyperlinks, OSC52 clipboard writes, cursor control)
-// through file names or other API-controlled strings. The injection happens
-// even when the value is later rejected, so sanitize at every output site.
-func SanitizeTerminalText(s string) string {
-	s = oscSequence.ReplaceAllString(s, "")
-	s = csiSequence.ReplaceAllString(s, "")
-	return strings.Map(func(r rune) rune {
-		if r < 0x20 || (r >= 0x7f && r <= 0x9f) {
-			return -1
-		}
-		return r
-	}, s)
-}
+// SanitizeTerminalText removes untrusted terminal controls before rendering.
+// Keep this entry point for existing CLI callers, including the NextGen branch.
+func SanitizeTerminalText(s string) string { return terminal.Sanitize(s) }

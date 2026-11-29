@@ -109,3 +109,32 @@ func TestLoginRejectsUnsafeVerificationURLBeforeOutput(t *testing.T) {
 		}
 	}
 }
+
+func TestWhoamiSanitizesDisplayedIdentity(t *testing.T) {
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	oldProfile := config.ActiveProfileName()
+	config.SetActiveProfile("identity-test")
+	t.Cleanup(func() { config.SetActiveProfile(oldProfile) })
+	viper.Set("identity-test.access-token", "synthetic-token")
+	original := http.DefaultTransport
+	t.Cleanup(func() { http.DefaultTransport = original })
+	http.DefaultTransport = authorizationTransport(func(r *http.Request) (*http.Response, error) {
+		body := `{"email":"user@example.test","username":"name\u001b]52;c;YXVkaXQ=\u0007"}`
+		if r.URL.Path == orgPath {
+			body = `{"orgname":"org\u001b[2K-name"}`
+		}
+		return &http.Response{StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}},
+			Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+	})
+	h := &internal.Helper{IOStreams: iostream.Test()}
+	cmd := WhoamiCmd(h)
+	cmd.Flags().Bool(flag.Debug, false, "")
+	require.NoError(t, cmd.ExecuteContext(t.Context()))
+	output := h.IOStreams.Out.(*bytes.Buffer).String()
+	require.NotContains(t, output, "YXVkaXQ=")
+	require.NotContains(t, output, "\x1b[2K")
+	require.Contains(t, output, "User Name: name")
+	require.Contains(t, output, "Org Name: org-name")
+	require.Contains(t, output, "user@example.test")
+}

@@ -76,7 +76,7 @@ func Cmd(h *internal.Helper) *cobra.Command {
 }
 
 func updateAndWaitReady(ctx context.Context, h *internal.Helper, newRelease *github.ReleaseInfo) error {
-	fmt.Fprintf(h.IOStreams.Out, "... Upgrading the CLI to version %s\n", newRelease.Version)
+	fmt.Fprintf(h.IOStreams.Out, "... Upgrading the CLI to version %s\n", util.SanitizeTerminalText(newRelease.Version))
 	return downloadAndRunInstaller(ctx, newRelease.Version)
 }
 
@@ -111,7 +111,7 @@ func downloadAndRunInstaller(ctx context.Context, releaseVersion string) error {
 		return errors.New("timeout when execute the install.sh script")
 	}
 	if err != nil {
-		fmt.Println(stderr.String())
+		fmt.Println(util.SanitizeTerminalText(stderr.String()))
 		return err
 	}
 
@@ -202,7 +202,7 @@ func updateAndSpinnerWait(ctx context.Context, h *internal.Helper, newRelease *g
 	if m, _ := model.(ui.SpinnerModel); m.Err != nil {
 		return m.Err
 	} else {
-		fmt.Fprintln(h.IOStreams.Out, color.GreenString(m.Output))
+		fmt.Fprintln(h.IOStreams.Out, color.GreenString(util.SanitizeTerminalText(m.Output)))
 	}
 	return nil
 }

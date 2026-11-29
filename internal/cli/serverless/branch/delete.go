@@ -163,7 +163,7 @@ func DeleteCmd(h *internal.Helper) *cobra.Command {
 				return errors.Trace(err)
 			}
 			// print success for delete branch is a sync operation
-			fmt.Fprintln(h.IOStreams.Out, color.GreenString("branch %s deleted", branchID))
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString("branch %s deleted", util.SanitizeTerminalText(branchID)))
 			return nil
 		},
 	}

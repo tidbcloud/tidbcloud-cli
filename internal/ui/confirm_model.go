@@ -35,7 +35,7 @@ func ConfirmPrompt(promptText string, canPrompt bool) error {
 	confrim := "yes"
 
 	confirmationMessage := fmt.Sprintf("%s %s %s %s",
-		color.BlueString(promptText),
+		color.BlueString(util.SanitizeTerminalText(promptText)),
 		color.BlueString("Please type"),
 		color.HiBlueString(confrim),
 		color.BlueString("to confirm:"),

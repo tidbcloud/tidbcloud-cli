@@ -181,6 +181,8 @@ func (suite *SetConfigSuite) TestSetConfigWhenNoActiveProfile() {
 }
 
 func (suite *SetConfigSuite) TestSetCloudAPIProperties() {
+	require.NoError(suite.T(), viper.ReadInConfig())
+
 	for _, tt := range []struct {
 		property string
 		value    string

@@ -19,6 +19,8 @@ package filter
 import (
 	"fmt"
 
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
+
 	"github.com/fatih/color"
 	"github.com/juju/errors"
 	"github.com/spf13/cobra"
@@ -129,7 +131,7 @@ func DeleteCmd(h *internal.Helper) *cobra.Command {
 				return errors.Trace(err)
 			}
 
-			fmt.Fprintln(h.IOStreams.Out, color.GreenString(fmt.Sprintf("filter rule %s deleted", ruleID)))
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString(fmt.Sprintf("filter rule %s deleted", util.SanitizeTerminalText(ruleID))))
 			return nil
 		},
 	}

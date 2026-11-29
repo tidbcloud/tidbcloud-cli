@@ -39,7 +39,7 @@ var (
 // GetResponse returns the response of a given AWS pre-signed URL.
 func GetResponse(url string, debug bool) (*http.Response, error) {
 	httpClient := &http.Client{
-		Transport:     downloadTransport{inner: redact.NewDebugTransport(http.DefaultTransport, debug)},
+		Transport:     downloadTransport{inner: &redact.DebugTransport{Inner: http.DefaultTransport, Debug: debug, OmitBody: true}},
 		CheckRedirect: checkDownloadRedirect,
 	}
 	resp, err := httpClient.Get(url)
