@@ -19,15 +19,18 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/tidbcloud/tidbcloud-cli/internal"
 	"github.com/tidbcloud/tidbcloud-cli/internal/config"
+	"github.com/tidbcloud/tidbcloud-cli/internal/config/store"
 	"github.com/tidbcloud/tidbcloud-cli/internal/iostream"
 
 	"github.com/pelletier/go-toml"
 	"github.com/spf13/cobra"
 	"github.com/spf13/viper"
 	"github.com/stretchr/testify/require"
+	"github.com/zalando/go-keyring"
 )
 
 func TestConfigCommandsKeepOldStateWhenWriteFails(t *testing.T) {
@@ -55,7 +58,11 @@ func TestConfigCommandsKeepOldStateWhenWriteFails(t *testing.T) {
 			cmd := scenario.command(h)
 			cmd.SilenceErrors = true
 			cmd.SilenceUsage = true
-			cmd.SetArgs(scenario.args)
+			args := scenario.args
+			if scenario.name != "switch profile" {
+				args = append(args, "--insecure-storage")
+			}
+			cmd.SetArgs(args)
 			require.Error(t, cmd.Execute())
 			require.NotContains(t, h.IOStreams.Out.(*bytes.Buffer).String(), "successfully")
 			after, err := os.ReadFile(path)
@@ -78,11 +85,117 @@ func TestSetPreservesCaseInsensitiveLegacyProfile(t *testing.T) {
 	config.SetActiveProfile("TeSt")
 	h := &internal.Helper{IOStreams: iostream.Test()}
 	cmd := SetCmd(h)
-	cmd.SetArgs([]string{"private-key", "new-private"})
+	cmd.SetArgs([]string{"private-key", "new-private", "--insecure-storage"})
 	require.NoError(t, cmd.Execute())
 	persisted, err := toml.LoadFile(path)
 	require.NoError(t, err)
 	require.False(t, persisted.Has("TeSt"), "must not create a second profile with different case")
 	require.Equal(t, "new-private", persisted.Get("test.private-key"))
 	require.Equal(t, "public", persisted.Get("test.public-key"))
+}
+
+func TestDeleteLegacyMixedCaseKeyring(t *testing.T) {
+	if err := store.AssertKeyringSupported(); err != nil {
+		t.Skip("OS Keyring prerequisites unavailable")
+	}
+	keyring.MockInit()
+	t.Cleanup(keyring.MockInit)
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	path := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(path, []byte("current-profile = \"TeSt\"\n[test]\npublic-key = \"public\"\n"), 0600))
+	viper.SetConfigFile(path)
+	require.NoError(t, viper.ReadInConfig())
+	config.SetActiveProfile("TeSt")
+	require.NoError(t, config.SaveAccessToken(time.Now().Add(time.Hour), "Bearer", "old-token", false))
+	h := &internal.Helper{IOStreams: iostream.Test()}
+	cmd := DeleteCmd(h)
+	cmd.SetArgs([]string{"TeSt", "--force"})
+	require.NoError(t, cmd.Execute())
+	_, err := store.Get("TeSt")
+	require.ErrorIs(t, err, keyring.ErrNotFound, "deleted profile must have no remaining credential")
+}
+
+func TestDeleteInactiveMixedCaseKeyring(t *testing.T) {
+	if err := store.AssertKeyringSupported(); err != nil {
+		t.Skip("OS Keyring prerequisites unavailable")
+	}
+	keyring.MockInit()
+	t.Cleanup(keyring.MockInit)
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	path := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(path, []byte("current-profile = \"other\"\n[test]\npublic-key = \"public\"\n[other]\npublic-key = \"other-public\"\n"), 0600))
+	viper.SetConfigFile(path)
+	require.NoError(t, viper.ReadInConfig())
+	config.SetActiveProfile("other")
+	require.NoError(t, store.Set("TeSt", "legacy-token"))
+	require.NoError(t, store.Set("other", "other-token"))
+	h := &internal.Helper{IOStreams: iostream.Test()}
+	cmd := DeleteCmd(h)
+	cmd.SetArgs([]string{"TeSt", "--force"})
+	require.NoError(t, cmd.Execute())
+	_, err := store.Get("TeSt")
+	require.ErrorIs(t, err, keyring.ErrNotFound)
+	other, err := store.Get("other")
+	require.NoError(t, err)
+	require.Equal(t, "other-token", other)
+}
+
+func TestDeleteLegacyProfileAfterSwitchingAway(t *testing.T) {
+	if err := store.AssertKeyringSupported(); err != nil {
+		t.Skip("OS Keyring prerequisites unavailable")
+	}
+	keyring.MockInit()
+	t.Cleanup(keyring.MockInit)
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	path := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(path, []byte("current-profile = \"TeSt\"\n[test]\npublic-key = \"public\"\n[other]\npublic-key = \"other-public\"\n"), 0600))
+	viper.SetConfigFile(path)
+	require.NoError(t, viper.ReadInConfig())
+	config.SetActiveProfile("TeSt")
+	require.NoError(t, store.Set("TeSt", "legacy-token"))
+	viper.Set("test.token-type", "Bearer")
+	require.NoError(t, viper.WriteConfig())
+	h := &internal.Helper{IOStreams: iostream.Test()}
+	require.NoError(t, SetProfile(h.IOStreams.Out, "other"))
+	config.SetActiveProfile("other")
+	cmd := DeleteCmd(h)
+	cmd.SetArgs([]string{"test", "--force"})
+	require.NoError(t, cmd.Execute())
+	_, err := store.Get("TeSt")
+	require.ErrorIs(t, err, keyring.ErrNotFound)
+}
+
+func TestDeleteUnicodeProfilesStayDistinct(t *testing.T) {
+	if err := store.AssertKeyringSupported(); err != nil {
+		t.Skip("OS Keyring prerequisites unavailable")
+	}
+	keyring.MockInit()
+	t.Cleanup(keyring.MockInit)
+	viper.Reset()
+	t.Cleanup(viper.Reset)
+	path := filepath.Join(t.TempDir(), "config.toml")
+	require.NoError(t, os.WriteFile(path, []byte("current-profile = \"ς\"\n[\"σ\"]\npublic-key = \"sigma\"\n[\"ς\"]\npublic-key = \"final-sigma\"\n"), 0600))
+	viper.SetConfigFile(path)
+	require.NoError(t, viper.ReadInConfig())
+	config.SetActiveProfile("ς")
+	for _, name := range []string{"σ", "ς"} {
+		require.NoError(t, store.Set(name, name+"-token"))
+		require.NoError(t, store.SetPrivateKey(name, name+"-private"))
+	}
+	h := &internal.Helper{IOStreams: iostream.Test()}
+	cmd := DeleteCmd(h)
+	cmd.SetArgs([]string{"σ", "--force"})
+	require.NoError(t, cmd.Execute())
+	other, err := store.Get("ς")
+	require.NoError(t, err)
+	require.Equal(t, "ς-token", other)
+	other, err = store.GetPrivateKey("ς")
+	require.NoError(t, err)
+	require.Equal(t, "ς-private", other)
+	require.Equal(t, "ς", viper.GetString("current-profile"))
+	require.True(t, viper.IsSet("ς"))
+	require.False(t, viper.IsSet("σ"))
 }

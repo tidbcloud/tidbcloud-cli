@@ -102,10 +102,17 @@ func (p *Profile) GetPublicKey() (publicKey string) {
 	return
 }
 
-func GetPrivateKey() (privateKey string) { return activeProfile.GetPrivateKey() }
-func (p *Profile) GetPrivateKey() (privateKey string) {
-	privateKey = viper.GetString(fmt.Sprintf("%s.%s", p.name, prop.PrivateKey))
-	return
+func GetPrivateKey() (string, error) { return activeProfile.GetPrivateKey() }
+func (p *Profile) GetPrivateKey() (string, error) {
+	if viper.GetBool(fmt.Sprintf("%s.%s", p.name, prop.PrivateKeyInKeyring)) {
+		value, err := store.GetPrivateKey(strings.ToLower(p.name))
+		if err != nil {
+			return "", fmt.Errorf("failed to load API private key from Keyring: %w", err)
+		}
+		return value, nil
+	}
+	// Existing plaintext profiles remain readable until explicitly migrated.
+	return viper.GetString(fmt.Sprintf("%s.%s", p.name, prop.PrivateKey)), nil
 }
 
 func GetServerlessEndpoint() (apiUrl string) { return activeProfile.GetServerlessEndpoint() }
@@ -150,6 +157,7 @@ func SaveAccessToken(expireAt time.Time, tokenType string, token string, insecur
 	return activeProfile.SaveAccessToken(expireAt, tokenType, token, insecureStorageUsed)
 }
 func (p *Profile) SaveAccessToken(expireAt time.Time, tokenType string, token string, insecureStorageUsed bool) error {
+	account := oauthKeyringAccount(p.name)
 	tree, err := toml.TreeFromMap(viper.AllSettings())
 	if err != nil {
 		return err
@@ -162,13 +170,22 @@ func (p *Profile) SaveAccessToken(expireAt time.Time, tokenType string, token st
 			return err
 		}
 	}
+	if insecureStorageUsed {
+		if tree.HasPath([]string{profileKey, prop.TokenKeyringAccount}) {
+			if err := tree.DeletePath([]string{profileKey, prop.TokenKeyringAccount}); err != nil {
+				return err
+			}
+		}
+	} else {
+		tree.SetPath([]string{profileKey, prop.TokenKeyringAccount}, account)
+	}
 	tree.SetPath([]string{profileKey, prop.TokenExpiredAt}, expireAt)
 	tree.SetPath([]string{profileKey, prop.TokenType}, tokenType)
 	var next *string
 	if !insecureStorageUsed {
 		next = &token
 	}
-	_, err = changeToken(p.name, next, insecureStorageUsed, tree, systemTokenStore(), WriteConfig)
+	_, err = changeToken(account, next, insecureStorageUsed, tree, systemTokenStore(), WriteConfig)
 	return err
 }
 
@@ -181,7 +198,7 @@ func (p *Profile) GetAccessToken() (string, error) {
 		return token, nil
 	}
 
-	return store.Get(p.name)
+	return store.Get(oauthKeyringAccount(p.name))
 }
 
 func ValidateToken() error {
@@ -203,12 +220,13 @@ func DeleteAccessToken() error {
 	return activeProfile.DeleteAccessToken()
 }
 func (p *Profile) DeleteAccessToken() error {
+	account := oauthKeyringAccount(p.name)
 	tree, err := toml.TreeFromMap(viper.AllSettings())
 	if err != nil {
 		return err
 	}
 	profileKey := strings.ToLower(p.name)
-	for _, property := range []string{prop.AccessToken, prop.TokenType, prop.TokenExpiredAt} {
+	for _, property := range []string{prop.AccessToken, prop.TokenType, prop.TokenExpiredAt, prop.TokenKeyringAccount} {
 		path := []string{profileKey, property}
 		if tree.HasPath(path) {
 			if err := tree.DeletePath(path); err != nil {
@@ -216,6 +234,6 @@ func (p *Profile) DeleteAccessToken() error {
 			}
 		}
 	}
-	_, err = changeToken(p.name, nil, true, tree, systemTokenStore(), WriteConfig)
+	_, err = changeToken(account, nil, true, tree, systemTokenStore(), WriteConfig)
 	return err
 }

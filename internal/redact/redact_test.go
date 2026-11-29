@@ -242,3 +242,16 @@ func TestOmittedBodyMetadataSanitizesContentType(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "DOWNLOAD_PAYLOAD", string(data))
 }
+
+func TestDiagnosticURLApostrophesDoNotExposeSignatures(t *testing.T) {
+	for _, message := range []string{
+		"failed to fetch https://storage.example/it's.csv?X-Amz-Signature=SIGNATURE_SECRET&plain=1",
+		"failed to fetch 'https://storage.example/file?X-Amz-Signature=SIGNATURE_SECRET&plain=1'",
+		"failed to fetch https://storage.example/file?name=O'Reilly&X-Amz-Signature=SIGNATURE_SECRET",
+	} {
+		got := JSON([]byte(fmt.Sprintf(`{"message":%q}`, message)))
+		require.NotContains(t, got, "SIGNATURE_SECRET")
+		require.Contains(t, got, "storage.example")
+		require.NotContains(t, Text(message), "SIGNATURE_SECRET")
+	}
+}

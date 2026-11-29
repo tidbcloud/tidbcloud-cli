@@ -261,7 +261,7 @@ func initialCreateInputModel(userPrefix string) ui.TextInputModel {
 			t.Focus()
 			t.PromptStyle = config.FocusedStyle
 			t.TextStyle = config.FocusedStyle
-			t.Prompt = "> " + userPrefix + "."
+			t.Prompt = "> " + util.SanitizeTerminalText(userPrefix) + "."
 		case flag.Password:
 			t.Placeholder = "Password"
 			t.EchoMode = textinput.EchoPassword

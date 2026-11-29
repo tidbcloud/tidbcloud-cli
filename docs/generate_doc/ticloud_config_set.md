@@ -27,7 +27,8 @@ ticloud config set <property-name> <value> [flags]
 ### Options
 
 ```
-  -h, --help   help for set
+  -h, --help               help for set
+      --insecure-storage   Save the API private key in plain text instead of Keyring.
 ```
 
 ### Options inherited from parent commands

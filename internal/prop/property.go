@@ -32,9 +32,11 @@ const (
 	TelemetryEnabled   string = "telemetry-enabled"
 
 	// shall not be set by user
-	TokenExpiredAt string = "token-expired-at"
-	TokenType      string = "token-type"
-	AccessToken    string = "access-token"
+	TokenExpiredAt      string = "token-expired-at"
+	TokenType           string = "token-type"
+	AccessToken         string = "access-token"
+	TokenKeyringAccount string = "token-keyring-account"
+	PrivateKeyInKeyring string = "private-key-in-keyring"
 )
 
 func GlobalProperties() []string {

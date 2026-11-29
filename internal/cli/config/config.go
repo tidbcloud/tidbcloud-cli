@@ -33,5 +33,6 @@ func ConfigCmd(h *internal.Helper) *cobra.Command {
 	configCmd.AddCommand(UseCmd(h))
 	configCmd.AddCommand(EditCmd(h))
 	configCmd.AddCommand(DescribeCmd(h))
+	configCmd.AddCommand(MigrateCmd(h))
 	return configCmd
 }

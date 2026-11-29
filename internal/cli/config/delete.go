@@ -100,7 +100,7 @@ func deleteCmd(h *internal.Helper, deleteProfile func(string, *toml.Tree) (bool,
 				log.Debug("Failed to get current profile", zap.Any("current profile", curP))
 				curPString = ""
 			}
-			if strings.EqualFold(curPString, curProfileName) {
+			if strings.ToLower(curPString) == curProfileName {
 				profiles, err := config.GetAllProfiles()
 				if err != nil {
 					return errors.Trace(err)
@@ -108,7 +108,7 @@ func deleteCmd(h *internal.Helper, deleteProfile func(string, *toml.Tree) (bool,
 
 				newP := ""
 				for _, profile := range profiles {
-					if !strings.EqualFold(profile, curProfileName) {
+					if strings.ToLower(profile) != curProfileName {
 						newP = profile
 						break
 					}
@@ -124,12 +124,12 @@ func deleteCmd(h *internal.Helper, deleteProfile func(string, *toml.Tree) (bool,
 				}
 			}
 
-			unsupported, err := deleteProfile(curProfileName, t)
+			unsupported, err := deleteProfile(args[0], t)
 			if err != nil {
 				return err
 			}
 			if unsupported {
-				fmt.Fprintln(h.IOStreams.Err, "Warning: Keyring is not supported; any stored token could not be removed. Remove it manually if this profile previously used Keyring.")
+				fmt.Fprintln(h.IOStreams.Err, "Warning: Keyring is not supported; stored credentials could not be removed. Remove them manually if this profile previously used Keyring.")
 			}
 
 			fmt.Fprintln(h.IOStreams.Out, color.GreenString("Profile %s deleted successfully", util.SanitizeTerminalText(curProfileName)))

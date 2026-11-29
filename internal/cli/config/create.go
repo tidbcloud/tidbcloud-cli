@@ -34,6 +34,7 @@ import (
 	"github.com/juju/errors"
 	"github.com/pelletier/go-toml"
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 )
 
 type createConfigField int
@@ -55,6 +56,7 @@ func (c CreateOpts) NonInteractiveFlags() []string {
 }
 
 func CreateCmd(h *internal.Helper) *cobra.Command {
+	var insecureStorage bool
 	opts := CreateOpts{
 		interactive: true,
 	}
@@ -164,11 +166,17 @@ func CreateCmd(h *internal.Helper) *cobra.Command {
 				return fmt.Errorf("profile %s already exists, use `config set` to modify", profileName)
 			}
 
-			err = config.UpdateConfig(func(tree *toml.Tree) {
-				tree.SetPath([]string{profileName, prop.PublicKey}, publicKey)
-				tree.SetPath([]string{profileName, prop.PrivateKey}, privateKey)
-				tree.Set(prop.CurProfile, profileName)
-			})
+			tree, err := toml.TreeFromMap(viper.AllSettings())
+			if err != nil {
+				return err
+			}
+			tree.SetPath([]string{profileName, prop.PublicKey}, publicKey)
+			tree.Set(prop.CurProfile, profileName)
+			if privateKey == "" {
+				err = config.WriteConfig(tree)
+			} else {
+				err = config.SavePrivateKey(profileName, privateKey, insecureStorage, tree)
+			}
 			if err != nil {
 				return errors.Trace(err)
 			}
@@ -183,6 +191,7 @@ func CreateCmd(h *internal.Helper) *cobra.Command {
 	createCmd.Flags().String(flag.ProfileName, "", "The name of the profile, must not contain periods.")
 	createCmd.Flags().String(flag.PublicKey, "", "The public key of the TiDB Cloud API. (optional)")
 	createCmd.Flags().String(flag.PrivateKey, "", "The private key of the TiDB Cloud API. (optional)")
+	createCmd.Flags().BoolVar(&insecureStorage, "insecure-storage", false, "Save the API private key in plain text instead of Keyring.")
 	return createCmd
 }
 

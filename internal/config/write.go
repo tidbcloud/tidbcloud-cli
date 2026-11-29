@@ -22,6 +22,8 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/tidbcloud/tidbcloud-cli/internal/prop"
+
 	"github.com/pelletier/go-toml"
 	"github.com/spf13/afero"
 	"github.com/spf13/viper"
@@ -39,6 +41,15 @@ func UpdateConfig(update func(*toml.Tree)) error {
 
 // WriteConfig persists a staged configuration, then publishes it in memory.
 func WriteConfig(tree *toml.Tree) error {
+	// An upgraded legacy profile has no account marker. Preserve its known
+	// spelling before a config switch replaces current-profile and loses it.
+	previous := viper.GetString(prop.CurProfile)
+	name := strings.ToLower(previous)
+	if previous != name && tree.HasPath([]string{name, prop.TokenType}) &&
+		tree.GetPath([]string{name, prop.TokenKeyringAccount}) == nil &&
+		tree.GetPath([]string{name, prop.AccessToken}) == nil {
+		tree.SetPath([]string{name, prop.TokenKeyringAccount}, previous)
+	}
 	data, err := tree.ToTomlString()
 	if err != nil {
 		return err

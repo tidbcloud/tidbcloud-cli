@@ -306,7 +306,8 @@ func (dt *DebugTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	return resp, err
 }
 
-var diagnosticURL = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s\p{Z}\x{0085}\v<>"']+`)
+// Apostrophes can occur inside a valid URL path or query, before its signature.
+var diagnosticURL = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s\p{Z}\x{0085}\v<>"]+`)
 
 // Text masks credentials in URLs embedded in diagnostic messages. It does not
 // attempt to identify arbitrary secrets in free text.

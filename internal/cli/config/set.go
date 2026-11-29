@@ -29,9 +29,11 @@ import (
 	"github.com/juju/errors"
 	"github.com/pelletier/go-toml"
 	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
 )
 
 func SetCmd(h *internal.Helper) *cobra.Command {
+	var insecureStorage bool
 	var setCmd = &cobra.Command{
 		Use:   "set <property-name> <value>",
 		Short: "Configure specific properties of the active profile",
@@ -49,6 +51,9 @@ If not, the config in the active profile will be set`, prop.ProfileProperties())
 		RunE: func(cmd *cobra.Command, args []string) error {
 			propertyName := args[0]
 			value := args[1]
+			if insecureStorage && propertyName != prop.PrivateKey {
+				return fmt.Errorf("--insecure-storage applies only to private-key")
+			}
 
 			var res string
 			if slices.Contains(prop.ProfileProperties(), propertyName) {
@@ -63,9 +68,17 @@ If not, the config in the active profile will be set`, prop.ProfileProperties())
 						return err
 					}
 				}
-				if err := config.UpdateConfig(func(tree *toml.Tree) {
-					tree.SetPath([]string{strings.ToLower(curP), propertyName}, value)
-				}); err != nil {
+				var err error
+				if propertyName == prop.PrivateKey {
+					var tree *toml.Tree
+					tree, err = toml.TreeFromMap(viper.AllSettings())
+					if err == nil {
+						err = config.SavePrivateKey(curP, value, insecureStorage, tree)
+					}
+				} else {
+					err = config.UpdateConfig(func(tree *toml.Tree) { tree.SetPath([]string{strings.ToLower(curP), propertyName}, value) })
+				}
+				if err != nil {
 					return errors.Trace(err)
 				}
 				res = fmt.Sprintf("Set profile `%s` property `%s` to value `%s` successfully", curP, propertyName, redact.Value(propertyName, value))
@@ -77,6 +90,7 @@ If not, the config in the active profile will be set`, prop.ProfileProperties())
 			return nil
 		},
 	}
+	setCmd.Flags().BoolVar(&insecureStorage, "insecure-storage", false, "Save the API private key in plain text instead of Keyring.")
 
 	return setCmd
 }

@@ -117,7 +117,11 @@ func (suite *SetConfigSuite) TestSetConfigArgs() {
 			cmd := SetCmd(suite.h)
 			suite.h.IOStreams.Out.(*bytes.Buffer).Reset()
 			suite.h.IOStreams.Err.(*bytes.Buffer).Reset()
-			cmd.SetArgs(tt.args)
+			args := tt.args
+			if len(args) > 0 && args[0] == "private-key" {
+				args = append(args, "--insecure-storage")
+			}
+			cmd.SetArgs(args)
 			err = cmd.Execute()
 			if err != nil {
 				assert.EqualError(tt.err, err.Error())
@@ -170,7 +174,11 @@ func (suite *SetConfigSuite) TestSetConfigWhenNoActiveProfile() {
 			cmd := SetCmd(suite.h)
 			suite.h.IOStreams.Out.(*bytes.Buffer).Reset()
 			suite.h.IOStreams.Err.(*bytes.Buffer).Reset()
-			cmd.SetArgs(tt.args)
+			args := tt.args
+			if len(args) > 0 && args[0] == "private-key" {
+				args = append(args, "--insecure-storage")
+			}
+			cmd.SetArgs(args)
 			err = cmd.Execute()
 			assert.Equal(tt.err, err)
 

@@ -120,7 +120,7 @@ func (suite *CreateConfigSuite) TestCreateConfigArgs() {
 			cmd := CreateCmd(suite.h)
 			suite.h.IOStreams.Out.(*bytes.Buffer).Reset()
 			suite.h.IOStreams.Err.(*bytes.Buffer).Reset()
-			cmd.SetArgs(tt.args)
+			cmd.SetArgs(append(tt.args, "--insecure-storage"))
 			err = cmd.Execute()
 			assert.Equal(tt.err, err)
 
@@ -167,7 +167,7 @@ func (suite *CreateConfigSuite) TestCreateConfigWithExistedProfile() {
 			cmd := CreateCmd(suite.h)
 			suite.h.IOStreams.Out.(*bytes.Buffer).Reset()
 			suite.h.IOStreams.Err.(*bytes.Buffer).Reset()
-			cmd.SetArgs(tt.args)
+			cmd.SetArgs(append(tt.args, "--insecure-storage"))
 			err = cmd.Execute()
 			assert.Equal(tt.err, err)
 

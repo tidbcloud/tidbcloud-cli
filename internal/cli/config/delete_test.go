@@ -20,6 +20,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/tidbcloud/tidbcloud-cli/internal"
@@ -346,7 +347,8 @@ public-key = "other-public"
 			calls := 0
 			cmd := deleteCmd(h, func(profile string, tree *toml.Tree) (bool, error) {
 				calls++
-				require.Equal(t, "test", profile)
+				require.Equal(t, tt.args[0], profile)
+				profile = strings.ToLower(profile)
 				// Cleanup must happen before the configuration file is changed.
 				onDisk, err := os.ReadFile(path)
 				require.NoError(t, err)
@@ -388,7 +390,7 @@ public-key = "other-public"
 			require.Equal(t, "other-public", viper.GetString("other.public-key"))
 			require.Contains(t, h.IOStreams.Out.(*bytes.Buffer).String(), "Profile test deleted successfully")
 			if tt.wantWarning {
-				require.Contains(t, h.IOStreams.Err.(*bytes.Buffer).String(), "Keyring is not supported; any stored token could not be removed")
+				require.Contains(t, h.IOStreams.Err.(*bytes.Buffer).String(), "Keyring is not supported; stored credentials could not be removed")
 			} else {
 				require.Empty(t, h.IOStreams.Err.(*bytes.Buffer).String())
 			}
