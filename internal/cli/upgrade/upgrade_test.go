@@ -26,6 +26,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -56,8 +57,11 @@ func testArchive(t *testing.T, names []string, link bool) []byte {
 	return out.Bytes()
 }
 func TestSignedUpgrade(t *testing.T) {
-	for _, name := range []string{"valid", "tampered archive", "tampered manifest and checksum", "missing signature", "unknown key", "wrong size", "unsupported platform", "traversal", "symlink", "duplicate binary", "missing binary", "canceled", "replace failure", "oversized manifest", "wrong signed version", "truncated archive", "inflight canceled"} {
+	for _, name := range []string{"valid", "tampered archive", "tampered manifest and checksum", "missing signature", "unknown key", "wrong size", "unsupported platform", "traversal", "symlink", "duplicate binary", "missing binary", "canceled", "invalid destination", "rename failure", "oversized manifest", "wrong signed version", "truncated archive", "inflight canceled"} {
 		t.Run(name, func(t *testing.T) {
+			if name == "rename failure" && ((runtime.GOOS != "linux" && runtime.GOOS != "darwin") || os.Geteuid() == 0) {
+				t.Skip("requires Unix directory permissions enforced for a non-root user")
+			}
 			archive := testArchive(t, []string{"LICENSE", "ticloud"}, false)
 			switch name {
 			case "traversal":
@@ -108,6 +112,14 @@ func TestSignedUpgrade(t *testing.T) {
 			}
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
+			targetDir := t.TempDir()
+			target := filepath.Join(targetDir, "ticloud")
+			require.NoError(t, os.WriteFile(target, []byte("old binary"), 0755))
+			oldInfo, err := os.Stat(target)
+			require.NoError(t, err)
+			if name == "rename failure" {
+				t.Cleanup(func() { require.NoError(t, os.Chmod(targetDir, 0700)) })
+			}
 			var requests []string
 			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				requests = append(requests, r.URL.Path)
@@ -125,6 +137,15 @@ func TestSignedUpgrade(t *testing.T) {
 						cancel()
 						return
 					}
+					if name == "rename failure" {
+						// Staging already exists; extraction can finish, but rename
+						// into the now read-only parent must fail in the real OS.
+						if err := os.Chmod(targetDir, 0500); err != nil {
+							t.Errorf("make destination directory read-only: %v", err)
+							w.WriteHeader(http.StatusInternalServerError)
+							return
+						}
+					}
 					_, _ = w.Write(archive)
 				default:
 					t.Errorf("unexpected request: %s", r.URL.Path)
@@ -132,10 +153,7 @@ func TestSignedUpgrade(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			targetDir := t.TempDir()
-			target := filepath.Join(targetDir, "ticloud")
-			require.NoError(t, os.WriteFile(target, []byte("old binary"), 0755))
-			if name == "replace failure" {
+			if name == "invalid destination" {
 				require.NoError(t, os.Remove(target))
 				require.NoError(t, os.Mkdir(target, 0700))
 			}
@@ -150,6 +168,14 @@ func TestSignedUpgrade(t *testing.T) {
 				cancel()
 			}
 			err = u.install(ctx, "v1.2.3", target)
+			if name == "rename failure" {
+				require.NoError(t, os.Chmod(targetDir, 0700))
+				var renameErr *os.LinkError
+				require.ErrorAs(t, err, &renameErr, "must exercise the rename commit point")
+				require.Equal(t, "rename", renameErr.Op)
+				require.Equal(t, target, renameErr.New)
+				require.ErrorIs(t, err, os.ErrPermission)
+			}
 			if name == "valid" {
 				require.NoError(t, err)
 				got, e := os.ReadFile(target)
@@ -157,10 +183,14 @@ func TestSignedUpgrade(t *testing.T) {
 				require.Equal(t, "new binary", string(got))
 			} else {
 				require.Error(t, err)
-				if name != "replace failure" {
+				if name != "invalid destination" {
 					got, e := os.ReadFile(target)
 					require.NoError(t, e)
 					require.Equal(t, "old binary", string(got))
+					info, e := os.Stat(target)
+					require.NoError(t, e)
+					require.True(t, os.SameFile(oldInfo, info), "the old executable must not be recreated")
+					require.Equal(t, oldInfo.Mode(), info.Mode())
 				}
 			}
 			if name == "inflight canceled" {
@@ -172,7 +202,22 @@ func TestSignedUpgrade(t *testing.T) {
 			}
 			files, e := os.ReadDir(targetDir)
 			require.NoError(t, e)
-			require.Len(t, files, 1, "staging files must be removed")
+			if name == "rename failure" {
+				// The read-only parent prevents removing the staging directory
+				// itself. Its contents must be removed before TempDir cleans up.
+				for _, file := range files {
+					if file.Name() == "ticloud" {
+						continue
+					}
+					require.True(t, file.IsDir())
+					require.True(t, strings.HasPrefix(file.Name(), ".ticloud-upgrade-"))
+					contents, e := os.ReadDir(filepath.Join(targetDir, file.Name()))
+					require.NoError(t, e)
+					require.Empty(t, contents, "staged archive and executable must be removed")
+				}
+			} else {
+				require.Len(t, files, 1, "staging files must be removed")
+			}
 		})
 	}
 }
