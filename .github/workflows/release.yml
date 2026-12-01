@@ -5,6 +5,9 @@ on:
     tags:
       - "v*"
 
+permissions:
+  contents: write
+
 jobs:
   goreleaser_and_TiUP:
     runs-on: ubuntu-latest
@@ -18,6 +21,16 @@ jobs:
         uses: actions/setup-go@v5
         with:
           go-version-file: './go.mod'
+
+      - name: Validate release tag
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          python3 - <<'PYTAG'
+          import os, re
+          if not re.fullmatch(r'v[0-9][0-9A-Za-z.+-]*', os.environ['RELEASE_TAG']):
+              raise SystemExit('Invalid release tag')
+          PYTAG
 
       - name: Generate changelog
         id: changelog
@@ -92,31 +105,25 @@ jobs:
               ${TIUP_BIN} mirror publish $COMPONENT_NAME ${REL_VER} $filename $BINARY_NAME --os=$os --arch=$arch  --desc="$COMPONENT_DESC"
             done
 
-  create-pr:
-    if: contains(github.ref, 'nightly') == false
-    runs-on: ubuntu-latest
-    needs: ["goreleaser_and_TiUP"]
-    steps:
-      - name: Checkout code
-        uses: actions/checkout@v4
-
-      - name: Set up Go
-        uses: actions/setup-go@v5
-        with:
-          go-version-file: './go.mod'
-
-      - name: generate manifest
+      - name: Collect unsigned release inputs
+        if: contains(github.ref, 'nightly') == false
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ github.ref_name }}
+          SOURCE_COMMIT: ${{ github.sha }}
         run: |
-          go run cmd/manifest/update_latest_version.go 
+          mkdir unsigned-release
+          cp dist/*.tar.gz dist/*.zip .make/release/install.sh unsigned-release/
+          python3 - <<'PYMETA'
+          import json, os
+          from pathlib import Path
+          Path('unsigned-release/release-source.json').write_text(json.dumps({
+              'version': os.environ['RELEASE_TAG'], 'commit': os.environ['SOURCE_COMMIT']}))
+          PYMETA
 
-      - name: Create Pull Request
-        uses: peter-evans/create-pull-request@v6
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: contains(github.ref, 'nightly') == false
         with:
-          token: ${{ secrets.GITHUB_TOKEN }}
-          base: main
-          commit-message: "update latest version"
-          title: "update latest version"
-          body: "Update latest-version file and version in install.sh"
-          branch: "update-latest-version"
+          name: unsigned-release
+          path: unsigned-release/
+          if-no-files-found: error
+          retention-days: 7
