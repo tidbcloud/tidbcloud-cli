@@ -62,6 +62,7 @@ checksum:
     - glob: .make/release/install.sh
       name_template: install.sh
 release:
+  draft: true
   extra_files:
     - glob: .make/release/install.sh
       name_template: install.sh

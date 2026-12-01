@@ -15,176 +15,189 @@
 package upgrade
 
 import (
+	"archive/tar"
 	"bytes"
+	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"fmt"
+	"crypto/ed25519"
+	"crypto/rand"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 
-	"github.com/tidbcloud/tidbcloud-cli/internal"
-	"github.com/tidbcloud/tidbcloud-cli/internal/config"
-	"github.com/tidbcloud/tidbcloud-cli/internal/iostream"
-	"github.com/tidbcloud/tidbcloud-cli/internal/service/github"
-
 	"github.com/stretchr/testify/require"
+	"github.com/tidbcloud/tidbcloud-cli/internal/release"
 )
 
-func TestInstallerChecksum(t *testing.T) {
-	const script = "#!/bin/sh\nexit 0\n"
-	const checksum = "306c6ca7407560340797866e077e053627ad409277d1b9da58106fce4cf717cb"
-	const entry = checksum + "  install.sh\n"
-	tests := []struct {
-		name     string
-		script   string
-		manifest string
-		wantErr  string
-	}{
-		{name: "matching checksum", script: script, manifest: entry},
-		{name: "binary checksum marker", script: script, manifest: checksum + " *install.sh\n"},
-		{name: "uppercase checksum", script: script, manifest: strings.ToUpper(checksum) + "  install.sh\n"},
-		{name: "other assets", script: script, manifest: checksum + "  ticloud.tar.gz\n" + entry},
-		{name: "changed script", script: script + "\n", manifest: entry, wantErr: "checksum verification failed for install.sh"},
-		{name: "incorrect checksum", script: script, manifest: strings.Repeat("0", 64) + "  install.sh\n", wantErr: "checksum verification failed for install.sh"},
-		{name: "empty script", manifest: entry, wantErr: "checksum verification failed for install.sh"},
-		{name: "missing checksum", script: script, manifest: checksum + "  other.sh\n", wantErr: "missing checksum for install.sh"},
-		{name: "duplicate checksum", script: script, manifest: entry + entry, wantErr: "duplicate checksum for install.sh"},
-		{name: "malformed checksum", script: script, manifest: "invalid  install.sh\n", wantErr: "invalid checksum for install.sh"},
-		{name: "short checksum", script: script, manifest: "0123  install.sh\n", wantErr: "invalid checksum for install.sh"},
-		{name: "empty manifest", script: script, wantErr: "missing checksum for install.sh"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			err := verifyInstallerChecksum([]byte(tt.script), []byte(tt.manifest))
-			if tt.wantErr != "" {
-				require.EqualError(t, err, tt.wantErr)
-			} else {
-				require.NoError(t, err)
-			}
-		})
-	}
-	err := verifyInstallerChecksum([]byte(script), bytes.Repeat([]byte("x"), 65537))
-	require.ErrorContains(t, err, "failed to read checksums.txt")
-}
-
-func TestUpgradeDownload(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the shell installer supports macOS and Linux")
-	}
-	tests := []struct {
-		name      string
-		version   string
-		manifest  string
-		failAsset string
-		wantErr   string
-	}{
-		{name: "selected release", version: "v1.2.3"},
-		{name: "version without prefix", version: "1.2.3"},
-		{name: "newer release", version: "v2.3.4"},
-		{name: "prerelease", version: "v2.3.4-beta.1"},
-		{name: "checksum mismatch", version: "v1.2.3", manifest: "mismatch", wantErr: "checksum verification failed for install.sh"},
-		{name: "missing checksum", version: "v1.2.3", manifest: "missing", wantErr: "missing checksum for install.sh"},
-		{name: "installer download fails", version: "v1.2.3", failAsset: "install.sh", wantErr: "failed to download install.sh for v1.2.3"},
-		{name: "manifest download fails", version: "v1.2.3", failAsset: "checksums.txt", wantErr: "failed to download checksums.txt for v1.2.3"},
-		{name: "latest is not a release", version: "latest", wantErr: "invalid release version"},
-		{name: "empty version", wantErr: "invalid release version"},
-		{name: "invalid version", version: "v1.2.3/other", wantErr: "invalid release version"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			const script = "printf '%s' \"$TICLOUD_VERSION\" > \"$INSTALLER_TEST_MARKER\"\n"
-			manifest := fmt.Sprintf("%x  install.sh\n", sha256.Sum256([]byte(script)))
-			switch tt.manifest {
-			case "mismatch":
-				manifest = strings.Repeat("0", 64) + "  install.sh\n"
-			case "missing":
-				manifest = ""
-			}
-			marker, requests, argsPath := mockInstallerDownloads(t, script, manifest, tt.failAsset)
-			t.Setenv("TICLOUD_VERSION", "0.0.1")
-			h := &internal.Helper{IOStreams: iostream.Test()}
-			err := updateAndWaitReady(context.Background(), h, &github.ReleaseInfo{Version: tt.version})
-			if tt.wantErr != "" {
-				require.ErrorContains(t, err, tt.wantErr)
-				require.NoFileExists(t, marker)
-			} else {
-				require.NoError(t, err)
-				installedVersion, err := os.ReadFile(marker)
-				require.NoError(t, err)
-				require.Equal(t, strings.TrimPrefix(tt.version, "v"), string(installedVersion))
-			}
-			require.Equal(t, fmt.Sprintf("... Upgrading the CLI to version %s\n", tt.version), h.IOStreams.Out.(*bytes.Buffer).String())
-			require.Empty(t, h.IOStreams.Err.(*bytes.Buffer).String())
-			if tt.wantErr == "invalid release version" {
-				require.NoFileExists(t, requests)
-				return
-			}
-			base := releaseDownloadURL + "/v" + strings.TrimPrefix(tt.version, "v")
-			expectedRequests := base + "/install.sh\n"
-			expectedArgs := "-q\n--proto\n=https\n--proto-redir\n=https\n-fsSL\n" + base + "/install.sh\n"
-			if tt.failAsset != "install.sh" {
-				expectedRequests += base + "/checksums.txt\n"
-				expectedArgs += "-q\n--proto\n=https\n--proto-redir\n=https\n-fsSL\n" + base + "/checksums.txt\n"
-			}
-			requestLog, err := os.ReadFile(requests)
-			require.NoError(t, err)
-			require.Equal(t, expectedRequests, string(requestLog))
-			args, err := os.ReadFile(argsPath)
-			require.NoError(t, err)
-			require.Equal(t, expectedArgs, string(args))
-		})
-	}
-}
-
-func TestUpgradeStopsWhenVersionLookupFails(t *testing.T) {
-	if runtime.GOOS == "windows" {
-		t.Skip("the shell installer supports macOS and Linux")
-	}
-	previous := config.IsUnderTiUP
-	config.IsUnderTiUP = false
-	t.Cleanup(func() { config.IsUnderTiUP = previous })
-	marker, requests, _ := mockInstallerDownloads(t, "", "", "latest-version")
-	h := &internal.Helper{IOStreams: iostream.Test()}
-	cmd := Cmd(h)
-	cmd.SilenceErrors = true
-	cmd.SilenceUsage = true
-	err := cmd.ExecuteContext(context.Background())
-	require.ErrorContains(t, err, "failed to check for CLI updates")
-	require.Empty(t, h.IOStreams.Out.(*bytes.Buffer).String())
-	require.NoFileExists(t, marker)
-	requestLog, err := os.ReadFile(requests)
-	require.NoError(t, err)
-	require.Equal(t, "https://raw.githubusercontent.com/tidbcloud/tidbcloud-cli/main/latest-version\n", string(requestLog))
-}
-
-func mockInstallerDownloads(t *testing.T, script, manifest, failAsset string) (marker, requests, argsPath string) {
+func testArchive(t *testing.T, names []string, link bool) []byte {
 	t.Helper()
-	dir := t.TempDir()
-	marker = filepath.Join(dir, "installed")
-	requests = filepath.Join(dir, "requests")
-	argsPath = filepath.Join(dir, "args")
-	curl := `#!/bin/sh
-printf '%s\n' "$@" >> "$INSTALLER_TEST_ARGS"
-for argument; do url=$argument; done
-printf '%s\n' "$url" >> "$INSTALLER_TEST_REQUESTS"
-asset=${url##*/}
-[ "$asset" != "$INSTALLER_TEST_FAIL_ASSET" ] || exit 22
-case "$asset" in
-    install.sh) printf '%s' "$INSTALLER_TEST_SCRIPT" ;;
-    checksums.txt) printf '%s' "$INSTALLER_TEST_MANIFEST" ;;
-    *) exit 22 ;;
-esac
-`
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "curl"), []byte(curl), 0700))
-	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-	t.Setenv("INSTALLER_TEST_ARGS", argsPath)
-	t.Setenv("INSTALLER_TEST_REQUESTS", requests)
-	t.Setenv("INSTALLER_TEST_SCRIPT", script)
-	t.Setenv("INSTALLER_TEST_MANIFEST", manifest)
-	t.Setenv("INSTALLER_TEST_MARKER", marker)
-	t.Setenv("INSTALLER_TEST_FAIL_ASSET", failAsset)
-	return marker, requests, argsPath
+	var out bytes.Buffer
+	gz := gzip.NewWriter(&out)
+	tw := tar.NewWriter(gz)
+	for _, name := range names {
+		h := &tar.Header{Name: name, Mode: 0755, Size: int64(len("new binary")), Typeflag: tar.TypeReg}
+		if link {
+			h.Typeflag = tar.TypeSymlink
+			h.Linkname = "/outside"
+			h.Size = 0
+		}
+		require.NoError(t, tw.WriteHeader(h))
+		if !link {
+			_, err := tw.Write([]byte("new binary"))
+			require.NoError(t, err)
+		}
+	}
+	require.NoError(t, tw.Close())
+	require.NoError(t, gz.Close())
+	return out.Bytes()
+}
+func TestSignedUpgrade(t *testing.T) {
+	for _, name := range []string{"valid", "tampered archive", "tampered manifest and checksum", "missing signature", "unknown key", "wrong size", "unsupported platform", "traversal", "symlink", "duplicate binary", "missing binary", "canceled", "replace failure", "oversized manifest", "wrong signed version", "truncated archive", "inflight canceled"} {
+		t.Run(name, func(t *testing.T) {
+			archive := testArchive(t, []string{"LICENSE", "ticloud"}, false)
+			switch name {
+			case "traversal":
+				archive = testArchive(t, []string{"../escape", "ticloud"}, false)
+			case "symlink":
+				archive = testArchive(t, []string{"ticloud"}, true)
+			case "duplicate binary":
+				archive = testArchive(t, []string{"ticloud", "ticloud"}, false)
+			case "missing binary":
+				archive = testArchive(t, []string{"README"}, false)
+			}
+			if name == "truncated archive" {
+				archive = archive[:len(archive)/2]
+			}
+			pub, key, err := ed25519.GenerateKey(rand.Reader)
+			require.NoError(t, err)
+			keys := map[string]ed25519.PublicKey{"test": pub}
+			dir := t.TempDir()
+			for _, target := range release.Targets {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, release.ArchiveName("v1.2.3", target.OS, target.Arch)), archive, 0600))
+			}
+			require.NoError(t, os.WriteFile(filepath.Join(dir, "install.sh"), []byte("must never execute this"), 0600))
+			m, err := release.BuildManifest(dir, "v1.2.3", strings.Repeat("a", 40), "test")
+			require.NoError(t, err)
+			if name == "wrong signed version" {
+				m.Version = "v1.2.4"
+				for i := range m.Assets {
+					if m.Assets[i].OS != "" {
+						m.Assets[i].Name = release.ArchiveName(m.Version, m.Assets[i].OS, m.Assets[i].Arch)
+					}
+				}
+			}
+			if name == "wrong size" {
+				m.Assets[0].Size++
+			}
+			data, sig, err := release.Sign(m, key, keys)
+			require.NoError(t, err)
+			if name == "oversized manifest" {
+				data = bytes.Repeat([]byte("x"), release.MaxManifestSize+1)
+			}
+			if name == "tampered archive" {
+				archive = append(archive, 'x')
+			}
+			if name == "tampered manifest and checksum" {
+				m.Assets[0].SHA256 = strings.Repeat("0", 64)
+				data, err = json.Marshal(m)
+				require.NoError(t, err)
+			}
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			var requests []string
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests = append(requests, r.URL.Path)
+				switch filepath.Base(r.URL.Path) {
+				case release.ManifestName:
+					_, _ = w.Write(data)
+				case release.SignatureName:
+					if name == "missing signature" {
+						w.WriteHeader(404)
+					} else {
+						_, _ = w.Write(sig)
+					}
+				case release.ArchiveName("v1.2.3", "linux", "amd64"):
+					if name == "inflight canceled" {
+						cancel()
+						return
+					}
+					_, _ = w.Write(archive)
+				default:
+					t.Errorf("unexpected request: %s", r.URL.Path)
+					w.WriteHeader(404)
+				}
+			}))
+			defer server.Close()
+			targetDir := t.TempDir()
+			target := filepath.Join(targetDir, "ticloud")
+			require.NoError(t, os.WriteFile(target, []byte("old binary"), 0755))
+			if name == "replace failure" {
+				require.NoError(t, os.Remove(target))
+				require.NoError(t, os.Mkdir(target, 0700))
+			}
+			u := updater{client: server.Client(), baseURL: server.URL, keys: keys, goos: "linux", arch: "amd64"}
+			if name == "unknown key" {
+				u.keys = nil
+			}
+			if name == "unsupported platform" {
+				u.arch = "386"
+			}
+			if name == "canceled" {
+				cancel()
+			}
+			err = u.install(ctx, "v1.2.3", target)
+			if name == "valid" {
+				require.NoError(t, err)
+				got, e := os.ReadFile(target)
+				require.NoError(t, e)
+				require.Equal(t, "new binary", string(got))
+			} else {
+				require.Error(t, err)
+				if name != "replace failure" {
+					got, e := os.ReadFile(target)
+					require.NoError(t, e)
+					require.Equal(t, "old binary", string(got))
+				}
+			}
+			if name == "inflight canceled" {
+				require.Contains(t, requests, "/v1.2.3/"+release.ArchiveName("v1.2.3", "linux", "amd64"))
+			}
+			for _, r := range requests {
+				require.NotContains(t, r, "install.sh")
+				require.NotContains(t, r, "checksums.txt")
+			}
+			files, e := os.ReadDir(targetDir)
+			require.NoError(t, e)
+			require.Len(t, files, 1, "staging files must be removed")
+		})
+	}
+}
+func TestUpgradeRequiresConfiguredTrust(t *testing.T) {
+	err := downloadAndInstallRelease(context.Background(), "latest")
+	require.ErrorContains(t, err, "invalid release version")
+	// A build without a configured trust root must never fall back to a shell script.
+	keys, err := release.TrustedKeys()
+	require.NoError(t, err)
+	if len(keys) == 0 {
+		require.ErrorContains(t, downloadAndInstallRelease(context.Background(), "v1.2.3"), "release signing is not configured")
+	}
+}
+
+func TestReleaseDownloadRejectsHTTPAndDowngrade(t *testing.T) {
+	received := false
+	target := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { received = true }))
+	defer target.Close()
+	source := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, target.URL, http.StatusFound) }))
+	defer source.Close()
+	u := updater{client: source.Client(), baseURL: source.URL}
+	var out bytes.Buffer
+	require.Error(t, u.fetch(context.Background(), "v1.2.3", release.ManifestName, release.MaxManifestSize, &out))
+	require.False(t, received)
+	u.baseURL = target.URL
+	require.Error(t, u.fetch(context.Background(), "v1.2.3", release.ManifestName, release.MaxManifestSize, &out))
+	require.False(t, received)
 }
