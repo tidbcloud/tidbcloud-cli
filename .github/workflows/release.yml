@@ -43,6 +43,11 @@ jobs:
         env:
           GITHUB_TOKEN: ${{secrets.GITHUB_TOKEN}}
 
+      - name: Build bootstrap installers
+        env:
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: sh scripts/build-bootstrap-installers.sh "$RELEASE_TAG"
+
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v5
         with:
@@ -112,7 +117,7 @@ jobs:
           SOURCE_COMMIT: ${{ github.sha }}
         run: |
           mkdir unsigned-release
-          cp dist/*.tar.gz dist/*.zip .make/release/install.sh unsigned-release/
+          cp dist/*.tar.gz dist/*.zip dist/checksums.txt .make/release/install.sh .make/bootstrap/ticloud-installer_"${RELEASE_TAG#v}"_* unsigned-release/
           python3 - <<'PYMETA'
           import json, os
           from pathlib import Path

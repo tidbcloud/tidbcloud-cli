@@ -17,7 +17,9 @@ package main
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -37,7 +39,16 @@ func TestSignRelease(t *testing.T) {
 	for _, target := range release.Targets {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, release.ArchiveName("v1.2.3", target.OS, target.Arch)), []byte("synthetic"), 0600))
 	}
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "install.sh"), []byte("synthetic"), 0600))
+	var script strings.Builder
+	script.WriteString("#!/bin/sh\nversion=\"1.2.3\"\nbootstrap_checksums='\n# BEGIN BOOTSTRAP CHECKSUMS\n")
+	for _, target := range release.BootstrapTargets {
+		name := release.BootstrapName("v1.2.3", target.OS, target.Arch)
+		content := []byte("synthetic bootstrap")
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), content, 0600))
+		fmt.Fprintf(&script, "%x  %s\n", sha256.Sum256(content), name)
+	}
+	script.WriteString("# END BOOTSTRAP CHECKSUMS\n'\n")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "install.sh"), []byte(script.String()), 0600))
 	args := []string{"--dir", dir, "--version", "v1.2.3", "--commit", strings.Repeat("a", 40), "--key-id", "test"}
 	t.Setenv("RELEASE_SIGNING_PRIVATE_KEY", "not-a-real-key")
 	require.Error(t, run(args, keys))

@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/tidbcloud/tidbcloud-cli/internal/installer"
 )
 
 func TestInstallationPathPreservesLegacyDestination(t *testing.T) {
@@ -53,7 +54,7 @@ func TestInstallationPathPreservesLegacyDestination(t *testing.T) {
 			if tt.unset {
 				require.NoError(t, os.Unsetenv("TICLOUD_HOME"))
 			}
-			got, err := installationPath()
+			got, err := installer.InstallationPath()
 			require.NoError(t, err)
 			require.Equal(t, tt.want, got)
 		})

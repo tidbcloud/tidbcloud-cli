@@ -14,9 +14,17 @@
 # limitations under the License.
 
 version="1.0.0-beta.11"
+# Only administrator-reviewed hashes belong here. An empty table fails closed.
+bootstrap_checksums='
+# BEGIN BOOTSTRAP CHECKSUMS
+# END BOOTSTRAP CHECKSUMS
+'
 if [ -n "$TICLOUD_VERSION" ]; then
     version=${TICLOUD_VERSION#v}
 fi
+case "$version" in
+    ''|[!0-9]*|*[!0-9A-Za-z.+-]*) echo "Invalid release version." >&2; exit 1 ;;
+esac
 
 release_repo='https://github.com/tidbcloud/tidbcloud-cli/releases/download'
 repo=$release_repo
@@ -65,42 +73,56 @@ if [ -z "$TICLOUD_HOME" ]; then
     TICLOUD_HOME=$HOME/.ticloud
 fi
 bin_dir=$TICLOUD_HOME/bin
-mkdir -p "$bin_dir"
 
 install_binary() (
     tmp_dir=$(mktemp -d) || exit 1
     trap 'rm -rf "$tmp_dir"' 0
     trap 'exit 1' HUP INT TERM
-    archive="ticloud_${version}_${os}_$arch.tar.gz"
+    chmod 700 "$tmp_dir" || exit 1
+    installer="ticloud-installer_${version}_${os}_$arch"
 
-    curl -q --proto '=https' --proto-redir '=https' -fsSL "$repo/v${version}/$archive" -o "$tmp_dir/$archive" || exit 1
-    curl -q --proto '=https' --proto-redir '=https' -fsSL "$release_repo/v${version}/checksums.txt" -o "$tmp_dir/checksums.txt" || exit 1
-
-    expected_checksum=$(awk -v name="$archive" '
-        $2 == name || $2 == "*" name { checksum = $1; matches++ }
+    expected_checksum=$(printf '%s\n' "$bootstrap_checksums" | awk -v name="$installer" '
+        $2 == name || $2 == "*" name { if (NF != 2) exit 1; checksum = tolower($1); matches++ }
         END { if (matches != 1) exit 1; print checksum }
-    ' "$tmp_dir/checksums.txt") || {
-        echo "Expected exactly one checksum for $archive." >&2
+    ') || {
+        echo "Expected exactly one trusted bootstrap checksum for $installer." >&2
         exit 1
     }
+    case "$expected_checksum" in
+        ''|*[!0-9a-f]*) echo "Invalid trusted bootstrap checksum." >&2; exit 1 ;;
+    esac
+    if [ "${#expected_checksum}" -ne 64 ]; then
+        echo "Invalid trusted bootstrap checksum." >&2
+        exit 1
+    fi
+
+    # Bound helper downloads even on curl versions whose size check needs a
+    # Content-Length. POSIX shells count this finite limit in file blocks.
+    (
+        ulimit -f 131072 || exit 1
+        curl -q --proto '=https' --proto-redir '=https' --connect-timeout 5 --max-time 15 \
+            --max-filesize 67108864 -fsSL "$release_repo/v${version}/$installer" -o "$tmp_dir/$installer"
+    ) || exit 1
 
     if command -v sha256sum >/dev/null; then
-        actual_checksum=$(sha256sum "$tmp_dir/$archive") || exit 1
+        actual_checksum=$(sha256sum "$tmp_dir/$installer") || exit 1
     else
-        actual_checksum=$(shasum -a 256 "$tmp_dir/$archive") || exit 1
+        actual_checksum=$(shasum -a 256 "$tmp_dir/$installer") || exit 1
     fi
     actual_checksum=${actual_checksum%% *}
     if [ "$actual_checksum" != "$expected_checksum" ]; then
-        echo "Checksum verification failed for $archive." >&2
+        echo "Bootstrap checksum verification failed for $installer." >&2
         exit 1
     fi
 
-    tar -zxf "$tmp_dir/$archive" -C "$bin_dir" || exit 1
+    chmod 700 "$tmp_dir/$installer" || exit 1
+    TICLOUD_HOME="$TICLOUD_HOME" TICLOUD_MIRRORS="$TICLOUD_MIRRORS" \
+        "$tmp_dir/$installer" --version "$version" --parent-pid "$$" || exit 1
 )
 
 check_depends() {
     pass=0
-    for dependency in curl tar awk mktemp; do
+    for dependency in curl awk mktemp chmod rm; do
         command -v "$dependency" >/dev/null || {
             echo "Dependency check failed: please install '$dependency' before proceeding."
             pass=1
@@ -118,11 +140,9 @@ if ! check_depends; then
 fi
 
 if ! install_binary; then
-    echo "Failed to download and/or extract ticloud archive."
+    echo "Failed to install signed ticloud release."
     exit 1
 fi
-
-chmod 755 "$bin_dir/ticloud"
 
 bold=$(tput bold 2>/dev/null)
 sgr0=$(tput sgr0 2>/dev/null)

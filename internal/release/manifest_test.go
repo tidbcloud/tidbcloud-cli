@@ -17,7 +17,9 @@ package release
 import (
 	"crypto/ed25519"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -34,7 +36,16 @@ func fixture(t *testing.T) (Manifest, ed25519.PrivateKey, map[string]ed25519.Pub
 	for _, target := range Targets {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, ArchiveName("v1.2.3", target.OS, target.Arch)), []byte("test archive"), 0600))
 	}
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "install.sh"), []byte("test installer"), 0600))
+	var script strings.Builder
+	script.WriteString("#!/bin/sh\nversion=\"1.2.3\"\nbootstrap_checksums='\n# BEGIN BOOTSTRAP CHECKSUMS\n")
+	for _, target := range BootstrapTargets {
+		name := BootstrapName("v1.2.3", target.OS, target.Arch)
+		content := []byte("test bootstrap")
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), content, 0600))
+		fmt.Fprintf(&script, "%x  %s\n", sha256.Sum256(content), name)
+	}
+	script.WriteString("# END BOOTSTRAP CHECKSUMS\n'\n")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "install.sh"), []byte(script.String()), 0600))
 	m, err := BuildManifest(dir, "v1.2.3", strings.Repeat("a", 40), "test")
 	require.NoError(t, err)
 	return m, key, map[string]ed25519.PublicKey{"test": pub}
