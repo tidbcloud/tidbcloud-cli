@@ -115,7 +115,12 @@ func TestSignedUpgrade(t *testing.T) {
 			targetDir := t.TempDir()
 			target := filepath.Join(targetDir, "ticloud")
 			require.NoError(t, os.WriteFile(target, []byte("old binary"), 0755))
-			oldInfo, err := os.Stat(target)
+			oldFile, err := os.Open(target)
+			require.NoError(t, err)
+			// Capture the file ID eagerly on Windows, then release the handle
+			// before installation so it cannot prevent binary replacement.
+			oldInfo, err := oldFile.Stat()
+			require.NoError(t, oldFile.Close())
 			require.NoError(t, err)
 			if name == "rename failure" {
 				t.Cleanup(func() { require.NoError(t, os.Chmod(targetDir, 0700)) })
@@ -181,6 +186,9 @@ func TestSignedUpgrade(t *testing.T) {
 				got, e := os.ReadFile(target)
 				require.NoError(t, e)
 				require.Equal(t, "new binary", string(got))
+				info, e := os.Stat(target)
+				require.NoError(t, e)
+				require.False(t, os.SameFile(oldInfo, info), "successful upgrades must replace the executable atomically")
 			} else {
 				require.Error(t, err)
 				if name != "invalid destination" {
