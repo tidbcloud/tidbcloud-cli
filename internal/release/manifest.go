@@ -56,6 +56,8 @@ type Target struct {
 
 var Targets = []Target{{"linux", "amd64"}, {"linux", "arm64"}, {"darwin", "amd64"}, {"darwin", "arm64"}, {"windows", "amd64"}}
 
+var BootstrapTargets = []Target{{"linux", "amd64"}, {"linux", "arm64"}, {"darwin", "amd64"}, {"darwin", "arm64"}}
+
 type Asset struct {
 	Name   string `json:"name"`
 	OS     string `json:"os,omitempty"`
@@ -103,6 +105,20 @@ func ArchiveName(tag, goos, arch string) string {
 	}
 	return fmt.Sprintf("ticloud_%s_%s_%s.%s", strings.TrimPrefix(tag, "v"), goos, arch, ext)
 }
+
+func BootstrapName(tag, goos, arch string) string {
+	return fmt.Sprintf("ticloud-installer_%s_%s_%s", strings.TrimPrefix(tag, "v"), goos, arch)
+}
+
+func (m Manifest) BootstrapAsset(goos, arch string) (Asset, error) {
+	name := BootstrapName(m.Version, goos, arch)
+	for _, a := range m.Assets {
+		if a.Name == name {
+			return a, nil
+		}
+	}
+	return Asset{}, fmt.Errorf("release has no installer for this platform")
+}
 func (m Manifest) Asset(goos, arch string) (Asset, error) {
 	for _, a := range m.Assets {
 		if a.OS == goos && a.Arch == arch {
@@ -119,6 +135,9 @@ func (m Manifest) validate() error {
 	expected := map[string]Target{"install.sh": {}}
 	for _, t := range Targets {
 		expected[ArchiveName(tag, t.OS, t.Arch)] = t
+	}
+	for _, t := range BootstrapTargets {
+		expected[BootstrapName(tag, t.OS, t.Arch)] = Target{}
 	}
 	if len(m.Assets) != len(expected) {
 		return fmt.Errorf("release manifest has an incomplete asset set")
@@ -178,11 +197,16 @@ func BuildManifest(dir, tag, commit, keyID string) (Manifest, error) {
 		return Manifest{}, err
 	}
 	m := Manifest{Schema: 1, Version: normalized, Commit: commit, KeyID: keyID}
-	for _, t := range append(append([]Target{}, Targets...), Target{}) {
-		name := ArchiveName(normalized, t.OS, t.Arch)
-		if t.OS == "" {
-			name = "install.sh"
-		}
+	var assets []Asset
+	for _, t := range Targets {
+		assets = append(assets, Asset{Name: ArchiveName(normalized, t.OS, t.Arch), OS: t.OS, Arch: t.Arch})
+	}
+	for _, t := range BootstrapTargets {
+		assets = append(assets, Asset{Name: BootstrapName(normalized, t.OS, t.Arch)})
+	}
+	assets = append(assets, Asset{Name: "install.sh"})
+	for _, asset := range assets {
+		name := asset.Name
 		file := filepath.Join(dir, name)
 		info, err := os.Lstat(file)
 		if err != nil {
@@ -207,7 +231,19 @@ func BuildManifest(dir, tag, commit, keyID string) (Manifest, error) {
 		if n != info.Size() {
 			return Manifest{}, fmt.Errorf("release asset changed while hashing")
 		}
-		m.Assets = append(m.Assets, Asset{Name: name, OS: t.OS, Arch: t.Arch, Size: n, SHA256: hex.EncodeToString(hash.Sum(nil))})
+		asset.Size = n
+		asset.SHA256 = hex.EncodeToString(hash.Sum(nil))
+		m.Assets = append(m.Assets, asset)
 	}
-	return m, m.validate()
+	if err := m.validate(); err != nil {
+		return Manifest{}, err
+	}
+	script, err := os.ReadFile(filepath.Join(dir, "install.sh"))
+	if err != nil {
+		return Manifest{}, err
+	}
+	if err := ValidateInstallerScript(script, m); err != nil {
+		return Manifest{}, err
+	}
+	return m, nil
 }
