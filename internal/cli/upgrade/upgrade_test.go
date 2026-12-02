@@ -57,7 +57,7 @@ func testArchive(t *testing.T, names []string, link bool) []byte {
 	return out.Bytes()
 }
 func TestSignedUpgrade(t *testing.T) {
-	for _, name := range []string{"valid", "tampered archive", "tampered manifest and checksum", "missing signature", "unknown key", "wrong size", "unsupported platform", "traversal", "symlink", "duplicate binary", "missing binary", "canceled", "invalid destination", "rename failure", "oversized manifest", "wrong signed version", "truncated archive", "inflight canceled"} {
+	for _, name := range []string{"valid", "new destination", "new directory", "new destination tampered archive", "new directory bad signature", "tampered archive", "tampered manifest and checksum", "missing signature", "unknown key", "wrong size", "unsupported platform", "traversal", "symlink", "duplicate binary", "missing binary", "canceled", "invalid destination", "rename failure", "oversized manifest", "wrong signed version", "truncated archive", "inflight canceled"} {
 		t.Run(name, func(t *testing.T) {
 			if name == "rename failure" && ((runtime.GOOS != "linux" && runtime.GOOS != "darwin") || os.Geteuid() == 0) {
 				t.Skip("requires Unix directory permissions enforced for a non-root user")
@@ -102,8 +102,11 @@ func TestSignedUpgrade(t *testing.T) {
 			if name == "oversized manifest" {
 				data = bytes.Repeat([]byte("x"), release.MaxManifestSize+1)
 			}
-			if name == "tampered archive" {
+			if name == "tampered archive" || name == "new destination tampered archive" {
 				archive = append(archive, 'x')
+			}
+			if name == "new directory bad signature" {
+				sig[0] ^= 0xff
 			}
 			if name == "tampered manifest and checksum" {
 				m.Assets[0].SHA256 = strings.Repeat("0", 64)
@@ -122,6 +125,13 @@ func TestSignedUpgrade(t *testing.T) {
 			oldInfo, err := oldFile.Stat()
 			require.NoError(t, oldFile.Close())
 			require.NoError(t, err)
+			firstInstall := strings.HasPrefix(name, "new ")
+			if firstInstall {
+				require.NoError(t, os.Remove(target))
+				if strings.HasPrefix(name, "new directory") {
+					target = filepath.Join(targetDir, "tools", "bin", "ticloud")
+				}
+			}
 			if name == "rename failure" {
 				t.Cleanup(func() { require.NoError(t, os.Chmod(targetDir, 0700)) })
 			}
@@ -181,17 +191,22 @@ func TestSignedUpgrade(t *testing.T) {
 				require.Equal(t, target, renameErr.New)
 				require.ErrorIs(t, err, os.ErrPermission)
 			}
-			if name == "valid" {
+			success := name == "valid" || name == "new destination" || name == "new directory"
+			if success {
 				require.NoError(t, err)
 				got, e := os.ReadFile(target)
 				require.NoError(t, e)
 				require.Equal(t, "new binary", string(got))
 				info, e := os.Stat(target)
 				require.NoError(t, e)
-				require.False(t, os.SameFile(oldInfo, info), "successful upgrades must replace the executable atomically")
+				if !firstInstall {
+					require.False(t, os.SameFile(oldInfo, info), "successful upgrades must replace the executable atomically")
+				}
 			} else {
 				require.Error(t, err)
-				if name != "invalid destination" {
+				if firstInstall {
+					require.NoFileExists(t, target, "failed authentication must not install a binary")
+				} else if name != "invalid destination" {
 					got, e := os.ReadFile(target)
 					require.NoError(t, e)
 					require.Equal(t, "old binary", string(got))
@@ -208,7 +223,11 @@ func TestSignedUpgrade(t *testing.T) {
 				require.NotContains(t, r, "install.sh")
 				require.NotContains(t, r, "checksums.txt")
 			}
-			files, e := os.ReadDir(targetDir)
+			if name == "new directory bad signature" {
+				require.NoDirExists(t, filepath.Dir(target), "authenticate before creating an installation directory")
+				return
+			}
+			files, e := os.ReadDir(filepath.Dir(target))
 			require.NoError(t, e)
 			if name == "rename failure" {
 				// The read-only parent prevents removing the staging directory
@@ -223,6 +242,8 @@ func TestSignedUpgrade(t *testing.T) {
 					require.NoError(t, e)
 					require.Empty(t, contents, "staged archive and executable must be removed")
 				}
+			} else if firstInstall && !success {
+				require.Empty(t, files, "failed first install must remove staging files")
 			} else {
 				require.Len(t, files, 1, "staging files must be removed")
 			}
@@ -230,13 +251,14 @@ func TestSignedUpgrade(t *testing.T) {
 	}
 }
 func TestUpgradeRequiresConfiguredTrust(t *testing.T) {
-	err := downloadAndInstallRelease(context.Background(), "latest")
+	_, err := downloadAndInstallRelease(context.Background(), "latest")
 	require.ErrorContains(t, err, "invalid release version")
 	// A build without a configured trust root must never fall back to a shell script.
 	keys, err := release.TrustedKeys()
 	require.NoError(t, err)
 	if len(keys) == 0 {
-		require.ErrorContains(t, downloadAndInstallRelease(context.Background(), "v1.2.3"), "release signing is not configured")
+		_, err := downloadAndInstallRelease(context.Background(), "v1.2.3")
+		require.ErrorContains(t, err, "release signing is not configured")
 	}
 }
 

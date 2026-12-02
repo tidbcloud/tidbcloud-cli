@@ -69,29 +69,39 @@ func Cmd(h *internal.Helper) *cobra.Command {
 
 func updateAndWaitReady(ctx context.Context, h *internal.Helper, newRelease *github.ReleaseInfo) error {
 	fmt.Fprintf(h.IOStreams.Out, "... Upgrading the CLI to version %s\n", util.SanitizeTerminalText(newRelease.Version))
-	return downloadAndInstallRelease(ctx, newRelease.Version)
+	target, err := downloadAndInstallRelease(ctx, newRelease.Version)
+	if err != nil {
+		return err
+	}
+	fmt.Fprintln(h.IOStreams.Out, upgradeSuccessMessage(target))
+	return nil
+}
+
+func upgradeSuccessMessage(target string) string {
+	return fmt.Sprintf("Upgrade successfully! Installed path: %s. Ensure its directory precedes other ticloud installations in PATH.", util.SanitizeTerminalText(target))
 }
 
 func updateAndSpinnerWait(ctx context.Context, h *internal.Helper, newRelease *github.ReleaseInfo) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	task := func() tea.Msg {
-		res := make(chan error, 1)
+		res := make(chan tea.Msg, 1)
 
 		go func() {
-			res <- downloadAndInstallRelease(ctx, newRelease.Version)
+			target, err := downloadAndInstallRelease(ctx, newRelease.Version)
+			if err != nil {
+				res <- err
+			} else {
+				res <- ui.Result(upgradeSuccessMessage(target))
+			}
 		}()
 
 		ticker := time.NewTicker(1 * time.Second)
 		defer ticker.Stop()
 		for {
 			select {
-			case err := <-res:
-				if err != nil {
-					return err
-				} else {
-					return ui.Result("Upgrade successfully!")
-				}
+			case result := <-res:
+				return result
 			case <-ctx.Done():
 				return util.InterruptError
 			case <-ticker.C:

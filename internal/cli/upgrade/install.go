@@ -33,6 +33,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tidbcloud/tidbcloud-cli/internal/config"
 	"github.com/tidbcloud/tidbcloud-cli/internal/release"
 )
 
@@ -44,33 +45,46 @@ type updater struct {
 	arch    string
 }
 
-func downloadAndInstallRelease(ctx context.Context, v string) error {
+// Retain the installer's destination instead of requiring write access to the
+// running executable, which may be a separately managed system installation.
+func installationPath() (string, error) {
+	home := os.Getenv("TICLOUD_HOME")
+	if home == "" {
+		userHome, err := os.UserHomeDir()
+		if err != nil {
+			return "", err
+		}
+		home = filepath.Join(userHome, config.HomePath)
+	}
+	return filepath.Abs(filepath.Join(home, "bin", "ticloud"))
+}
+
+func downloadAndInstallRelease(ctx context.Context, v string) (string, error) {
 	tag, err := release.NormalizeVersion(v)
 	if err != nil {
-		return err
+		return "", err
 	}
 	keys, err := release.TrustedKeys()
 	if err != nil {
-		return err
+		return "", err
 	}
 	if len(keys) == 0 {
-		return fmt.Errorf("release signing is not configured; install a trusted CLI distribution")
+		return "", fmt.Errorf("release signing is not configured; install a trusted CLI distribution")
 	}
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
-		return fmt.Errorf("automatic upgrade is supported on Linux and macOS; install this platform's signed package manually")
+		return "", fmt.Errorf("automatic upgrade is supported on Linux and macOS; install this platform's signed package manually")
 	}
-	target, err := os.Executable()
+	target, err := installationPath()
 	if err != nil {
-		return err
-	}
-	target, err = filepath.EvalSymlinks(target)
-	if err != nil {
-		return err
+		return "", err
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 	u := updater{client: &http.Client{Timeout: 2 * time.Minute}, baseURL: releaseDownloadURL, keys: keys, goos: runtime.GOOS, arch: runtime.GOARCH}
-	return u.install(ctx, tag, target)
+	if err := u.install(ctx, tag, target); err != nil {
+		return "", err
+	}
+	return target, nil
 }
 
 // fetch never attaches API credentials or prints URL-bearing transport errors.
@@ -125,10 +139,10 @@ func (u updater) install(ctx context.Context, v, target string) error {
 		return fmt.Errorf("release signing is not configured")
 	}
 	info, err := os.Lstat(target)
-	if err != nil {
+	if err != nil && !os.IsNotExist(err) {
 		return err
 	}
-	if !info.Mode().IsRegular() {
+	if err == nil && !info.Mode().IsRegular() {
 		return fmt.Errorf("upgrade destination must be a regular file")
 	}
 	var data, sig bytes.Buffer
@@ -148,6 +162,9 @@ func (u updater) install(ctx context.Context, v, target string) error {
 	}
 	if u.goos != "linux" && u.goos != "darwin" {
 		return fmt.Errorf("unsupported automatic upgrade platform")
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0755); err != nil {
+		return err
 	}
 	stage, err := os.MkdirTemp(filepath.Dir(target), ".ticloud-upgrade-")
 	if err != nil {

@@ -8,12 +8,19 @@ It never downloads or executes `install.sh`. Manifest metadata is limited to
 and expanded archive input to 512 MiB. Missing signatures and unknown keys fail
 closed. There is no environment-variable, mirror or downloaded-public-key bypass.
 
-Linux/macOS upgrades resolve the current executable's symlink, stage in its
-parent directory and use rename as the commit point. Before rename, any error
-preserves the old executable; temporary files are removed. No automatic sudo is
-used. Self-upgrade uses the official GitHub Release and replaces the resolved
-current executable; `TICLOUD_HOME`/`TICLOUD_MIRRORS` do not redirect this path. Windows automatic self-replacement remains unsupported (as with the prior
-Unix installer). TiUP-managed installations continue to use TiUP.
+Linux/macOS upgrades retain the installer's destination: `$TICLOUD_HOME/bin/ticloud`
+when `TICLOUD_HOME` is nonempty, otherwise `~/.ticloud/bin/ticloud`. Missing
+installation directories and binaries are created. Staging and the final rename
+use that installation directory, which must permit creation and replacement;
+the current executable's directory need not be writable. Before rename, errors
+preserve any existing destination binary. No automatic sudo is used.
+
+Success output identifies the installed path and reminds users to give its
+directory precedence in `PATH`. Installing a new copy does not replace another
+copy elsewhere, and the updater does not modify shell profiles. Downloads still
+use the official GitHub Release; `TICLOUD_MIRRORS` does not redirect them. Windows
+automatic self-replacement remains unsupported (as with the prior Unix
+installer). TiUP-managed installations continue to use TiUP.
 
 ## Administrator setup — required before release
 
