@@ -19,6 +19,8 @@ package filter
 import (
 	"fmt"
 
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
+
 	"github.com/fatih/color"
 	"github.com/juju/errors"
 	"github.com/spf13/cobra"
@@ -110,7 +112,7 @@ func TemplateCmd(h *internal.Helper) *cobra.Command {
 			}
 
 			fmt.Fprintln(h.IOStreams.Out, color.GreenString("Basic template:"))
-			fmt.Fprintln(h.IOStreams.Out, fmt.Sprintf(FilterTemplate, *c.UserPrefix))
+			fmt.Fprintln(h.IOStreams.Out, fmt.Sprintf(FilterTemplate, util.SanitizeTerminalText(*c.UserPrefix)))
 			fmt.Fprintln(h.IOStreams.Out, color.GreenString("Filter all template:"))
 			fmt.Fprintln(h.IOStreams.Out, FilterAllTemplate)
 			return nil

@@ -151,7 +151,7 @@ func DeleteCmd(h *internal.Helper) *cobra.Command {
 				return errors.Trace(err)
 			}
 
-			fmt.Fprintln(h.IOStreams.Out, color.GreenString(fmt.Sprintf("changefeed %s deleted", changefeedID)))
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString(fmt.Sprintf("changefeed %s deleted", util.SanitizeTerminalText(changefeedID))))
 			return nil
 		},
 	}

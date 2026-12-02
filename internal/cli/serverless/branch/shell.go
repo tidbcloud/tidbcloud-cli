@@ -207,11 +207,11 @@ The connection forces the [ANSI SQL mode](https://dev.mysql.com/doc/refman/8.0/e
 			name = branchInfo.DisplayName
 			if userName == "" {
 				userName = fmt.Sprintf("%s.root", *branchInfo.UserPrefix.Get())
-				fmt.Fprintln(h.IOStreams.Out, color.GreenString("Current user: ")+color.HiGreenString(userName))
+				fmt.Fprintln(h.IOStreams.Out, color.GreenString("Current user: ")+color.HiGreenString(util.SanitizeTerminalText(userName)))
 			}
 
 			// Set prompt style, see https://github.com/xo/usql/commit/d5db12eaa6fe48cd0a697831ad03d61611290576
-			err = env.Set("PROMPT1", "%n"+"@"+name+"%R%#")
+			err = env.Set("PROMPT1", "%n"+"@"+util.SQLPromptName(name)+"%R%#")
 			if err != nil {
 				return err
 			}
@@ -227,7 +227,7 @@ The connection forces the [ANSI SQL mode](https://dev.mysql.com/doc/refman/8.0/e
 
 	shellCmd.Flags().StringP(flag.ClusterID, flag.ClusterIDShort, "", "The ID of the cluster.")
 	shellCmd.Flags().StringP(flag.BranchID, flag.BranchIDShort, "", "The ID of the branch.")
-	shellCmd.Flags().String(flag.Password, "", "The password of the user.")
+	shellCmd.Flags().String(flag.Password, "", "The password of the user. Command-line values can be exposed in process arguments and shell history; omit this flag to enter the password through a hidden prompt.")
 	shellCmd.Flags().StringP(flag.User, flag.UserShort, "", "A specific user for login if not using the default user.")
 	return shellCmd
 }

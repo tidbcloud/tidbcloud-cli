@@ -19,6 +19,8 @@ import (
 	"os"
 	"runtime"
 
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
+
 	"github.com/tidbcloud/tidbcloud-cli/internal"
 	"github.com/tidbcloud/tidbcloud-cli/internal/config"
 
@@ -40,7 +42,7 @@ func EditCmd(h *internal.Helper) *cobra.Command {
   $ %[1]s config edit`, config.CliName),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if runtime.GOOS == "windows" {
-				fmt.Fprintln(h.IOStreams.Out, color.YellowString("Currently, opening config file is not supported in Windows.\nThe config file path is %s", viper.ConfigFileUsed()))
+				fmt.Fprintln(h.IOStreams.Out, color.YellowString("Currently, opening config file is not supported in Windows.\nThe config file path is %s", util.SanitizeTerminalText(viper.ConfigFileUsed())))
 				return nil
 			}
 
