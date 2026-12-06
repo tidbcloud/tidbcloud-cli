@@ -137,7 +137,7 @@ func DeleteCmd(h *internal.Helper) *cobra.Command {
 				return errors.Trace(err)
 			}
 
-			fmt.Fprintln(h.IOStreams.Out, color.GreenString("migration %s deleted", migrationID))
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString("migration %s deleted", util.SanitizeTerminalText(migrationID)))
 			return nil
 		},
 	}

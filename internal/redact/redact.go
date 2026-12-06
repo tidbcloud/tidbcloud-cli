@@ -25,6 +25,9 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+	"unicode"
+
+	"github.com/tidbcloud/tidbcloud-cli/internal/terminal"
 )
 
 const Mask = "***"
@@ -36,6 +39,10 @@ func normalize(key string) string {
 }
 
 var sensitiveKeys = map[string]struct{}{
+	"apikey":            {},
+	"secretkey":         {},
+	"credential":        {},
+	"credentials":       {},
 	"secret":            {},
 	"secretaccesskey":   {},
 	"accesskeysecret":   {},
@@ -55,11 +62,15 @@ var sensitiveKeys = map[string]struct{}{
 }
 
 var sensitiveHeaders = map[string]struct{}{
-	"authorization":        {},
-	"proxy-authorization":  {},
-	"cookie":               {},
-	"set-cookie":           {},
-	"x-amz-security-token": {},
+	"authorization":      {},
+	"proxyauthorization": {},
+	"cookie":             {},
+	"setcookie":          {},
+	"xamzsecuritytoken":  {},
+	"xapikey":            {},
+	"xsecrettoken":       {},
+	"xauthtoken":         {},
+	"xaccesstoken":       {},
 }
 
 // IsSensitiveKey reports whether a JSON field, profile property or query
@@ -113,10 +124,16 @@ func Any(v interface{}) interface{} {
 	case string:
 		// Pre-signed URLs in API responses (export download, import upload,
 		// audit log files) carry their signature in the query string.
-		if u, err := url.Parse(t); err == nil && u.Host != "" && (u.RawQuery != "" || u.User != nil) {
-			return URL(u)
+		// url.Parse also accepts whitespace in query strings; prose starting
+		// with a URL must instead redact each embedded URL separately.
+		if !strings.ContainsFunc(t, unicode.IsSpace) {
+			if u, err := url.Parse(t); err == nil && u.Host != "" && (u.RawQuery != "" || u.User != nil) {
+				return URL(u)
+			}
 		}
-		return t
+		// Diagnostic strings can embed URLs in prose, including inside nested
+		// error details. Redact them before JSON encoding escapes separators.
+		return Text(t)
 	default:
 		return v
 	}
@@ -139,7 +156,8 @@ func JSON(body []byte) string {
 func Headers(h http.Header) http.Header {
 	out := h.Clone()
 	for k := range out {
-		if _, ok := sensitiveHeaders[strings.ToLower(k)]; ok {
+		_, sensitive := sensitiveHeaders[normalize(k)]
+		if sensitive || IsSensitiveKey(k) {
 			out[k] = []string{Mask}
 			continue
 		}
@@ -153,6 +171,18 @@ func Headers(h http.Header) http.Header {
 					out[k][i] = URL(u)
 				}
 			}
+		}
+	}
+	return out
+}
+
+// terminalHeaders sanitizes the diagnostic copy, never the wire headers.
+func terminalHeaders(h http.Header) http.Header {
+	out := make(http.Header)
+	for key, values := range Headers(h) {
+		key = terminal.Sanitize(key)
+		for _, value := range values {
+			out.Add(key, terminal.Sanitize(value))
 		}
 	}
 	return out
@@ -184,7 +214,7 @@ func body(rc *io.ReadCloser, contentType string, contentLength int64) string {
 		return ""
 	}
 	if !strings.Contains(strings.ToLower(contentType), "json") {
-		return fmt.Sprintf("<%s body omitted, %d bytes>", contentType, contentLength)
+		return fmt.Sprintf("<%s body omitted, %d bytes>", terminal.Sanitize(contentType), contentLength)
 	}
 	data, err := io.ReadAll(*rc)
 	(*rc).Close()
@@ -194,7 +224,7 @@ func body(rc *io.ReadCloser, contentType string, contentLength int64) string {
 	}
 	*rc = io.NopCloser(reader)
 	if err != nil {
-		return fmt.Sprintf("<body unreadable: %v>", err)
+		return fmt.Sprintf("<body unreadable: %s>", terminal.Sanitize(err.Error()))
 	}
 	return JSON(data)
 }
@@ -211,13 +241,13 @@ func (r errorReader) Read([]byte) (int, error) {
 // DumpRequest renders r with credentials masked.
 func DumpRequest(r *http.Request) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s %s\n", r.Method, URL(r.URL), r.Proto)
+	fmt.Fprintf(&b, "%s %s %s\n", terminal.Sanitize(r.Method), terminal.Sanitize(URL(r.URL)), terminal.Sanitize(r.Proto))
 	host := r.Host
 	if host == "" && r.URL != nil {
 		host = r.URL.Host
 	}
-	fmt.Fprintf(&b, "Host: %s\n", host)
-	_ = Headers(r.Header).Write(&b)
+	fmt.Fprintf(&b, "Host: %s\n", terminal.Sanitize(host))
+	_ = terminalHeaders(r.Header).Write(&b)
 	b.WriteString("\n")
 	b.WriteString(body(&r.Body, r.Header.Get("Content-Type"), r.ContentLength))
 	b.WriteString("\n")
@@ -227,8 +257,8 @@ func DumpRequest(r *http.Request) string {
 // DumpResponse renders resp with credentials masked.
 func DumpResponse(resp *http.Response) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s\n", resp.Proto, resp.Status)
-	_ = Headers(resp.Header).Write(&b)
+	fmt.Fprintf(&b, "%s %s\n", terminal.Sanitize(resp.Proto), terminal.Sanitize(resp.Status))
+	_ = terminalHeaders(resp.Header).Write(&b)
 	b.WriteString("\n")
 	b.WriteString(body(&resp.Body, resp.Header.Get("Content-Type"), resp.ContentLength))
 	b.WriteString("\n")
@@ -239,6 +269,9 @@ func DumpResponse(resp *http.Response) string {
 type DebugTransport struct {
 	Inner http.RoundTripper
 	Debug bool
+	// OmitBody keeps storage payloads and free-form storage errors out of logs
+	// without reading, buffering, or changing the caller's response stream.
+	OmitBody bool
 }
 
 func NewDebugTransport(inner http.RoundTripper, debug bool) http.RoundTripper {
@@ -250,19 +283,31 @@ func NewDebugTransport(inner http.RoundTripper, debug bool) http.RoundTripper {
 
 func (dt *DebugTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	if dt.Debug {
-		fmt.Printf("\n%s", DumpRequest(r))
+		request := r
+		if dt.OmitBody {
+			request = r.Clone(r.Context())
+			request.Body = http.NoBody
+		}
+		fmt.Printf("\n%s", DumpRequest(request))
 	}
 	resp, err := dt.Inner.RoundTrip(r)
 	if err != nil {
 		return resp, err
 	}
 	if dt.Debug {
-		fmt.Printf("%s\n", DumpResponse(resp))
+		response := resp
+		if dt.OmitBody {
+			clone := *resp
+			clone.Body = http.NoBody
+			response = &clone
+		}
+		fmt.Printf("%s\n", DumpResponse(response))
 	}
 	return resp, err
 }
 
-var diagnosticURL = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s<>"']+`)
+// Apostrophes can occur inside a valid URL path or query, before its signature.
+var diagnosticURL = regexp.MustCompile(`[a-zA-Z][a-zA-Z0-9+.-]*://[^\s\p{Z}\x{0085}\v<>"]+`)
 
 // Text masks credentials in URLs embedded in diagnostic messages. It does not
 // attempt to identify arbitrary secrets in free text.

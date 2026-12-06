@@ -148,7 +148,7 @@ func DeleteCmd(h *internal.Helper) *cobra.Command {
 				return errors.Trace(err)
 			}
 			if *c.State == cluster.COMMONV1BETA1CLUSTERSTATE_DELETING || *c.State == cluster.COMMONV1BETA1CLUSTERSTATE_DELETED {
-				fmt.Fprintln(h.IOStreams.Out, color.GreenString(fmt.Sprintf("cluster %s deleted", clusterID)))
+				fmt.Fprintln(h.IOStreams.Out, color.GreenString(fmt.Sprintf("cluster %s deleted", util.SanitizeTerminalText(clusterID))))
 				return nil
 			} else {
 				return errors.New(fmt.Sprintf("Delete cluster %s failed, please check status on dashboard", clusterID))

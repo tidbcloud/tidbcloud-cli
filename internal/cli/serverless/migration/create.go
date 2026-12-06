@@ -23,6 +23,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
+
 	"github.com/AlekSi/pointer"
 	aws "github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/fatih/color"
@@ -116,7 +118,7 @@ func CreateCmd(h *internal.Helper) *cobra.Command {
 			}
 
 			migrationID := aws.ToString(resp.MigrationId)
-			fmt.Fprintln(h.IOStreams.Out, color.GreenString("migration %s(%s) created", name, migrationID))
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString("migration %s(%s) created", util.SanitizeTerminalText(name), util.SanitizeTerminalText(migrationID)))
 			return nil
 		},
 	}
@@ -152,7 +154,7 @@ func runMigrationPrecheck(ctx context.Context, client cloud.TiDBCloudClient, clu
 		return errors.New("precheck created but ID is empty")
 	}
 	precheckID := *resp.PrecheckId
-	fmt.Fprintf(h.IOStreams.Out, "migration precheck %s created, polling results...\n", precheckID)
+	fmt.Fprintf(h.IOStreams.Out, "migration precheck %s created, polling results...\n", util.SanitizeTerminalText(precheckID))
 
 	ticker := time.NewTicker(precheckPollInterval)
 	defer ticker.Stop()
@@ -180,10 +182,10 @@ func runMigrationPrecheck(ctx context.Context, client cloud.TiDBCloudClient, clu
 				continue
 			}
 			if result.GetStatus() == pkgmigration.MIGRATIONPRECHECKSTATUS_FAILED {
-				fmt.Fprintln(h.IOStreams.Out, color.RedString("migration precheck %s failed", precheckID))
+				fmt.Fprintln(h.IOStreams.Out, color.RedString("migration precheck %s failed", util.SanitizeTerminalText(precheckID)))
 				return errors.New("migration precheck failed")
 			}
-			fmt.Fprintln(h.IOStreams.Out, color.GreenString("migration precheck %s passed", precheckID))
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString("migration precheck %s passed", util.SanitizeTerminalText(precheckID)))
 			return nil
 		}
 	}
@@ -201,13 +203,13 @@ func isPrecheckUnfinished(status pkgmigration.MigrationPrecheckStatus) bool {
 
 func printPrecheckSummary(result *pkgmigration.MigrationPrecheck, h *internal.Helper) (bool, error) {
 	if isPrecheckUnfinished(result.GetStatus()) {
-		fmt.Fprintf(h.IOStreams.Out, "precheck %s summary (status %s)\n", result.GetPrecheckId(), result.GetStatus())
+		fmt.Fprintf(h.IOStreams.Out, "precheck %s summary (status %s)\n", util.SanitizeTerminalText(result.GetPrecheckId()), util.SanitizeTerminalText(string(result.GetStatus())))
 		fmt.Fprintf(h.IOStreams.Out, "Total: %d, Success: %d, Warn: %d, Failed: %d\n",
 			aws.ToInt32(result.Total), aws.ToInt32(result.SuccessCnt), aws.ToInt32(result.WarnCnt), aws.ToInt32(result.FailedCnt))
 		return false, nil
 	}
 
-	fmt.Fprintf(h.IOStreams.Out, "precheck %s finished with status %s\n", result.GetPrecheckId(), result.GetStatus())
+	fmt.Fprintf(h.IOStreams.Out, "precheck %s finished with status %s\n", util.SanitizeTerminalText(result.GetPrecheckId()), util.SanitizeTerminalText(string(result.GetStatus())))
 	fmt.Fprintf(h.IOStreams.Out, "Total: %d, Success: %d, Warn: %d, Failed: %d\n",
 		aws.ToInt32(result.Total), aws.ToInt32(result.SuccessCnt), aws.ToInt32(result.WarnCnt), aws.ToInt32(result.FailedCnt))
 	if len(result.Items) == 0 {

@@ -204,7 +204,7 @@ func ResetAndWaitReady(ctx context.Context, h *internal.Helper, d cloud.TiDBClou
 				return errors.Trace(err)
 			}
 			if *b.State == branch.BRANCHSTATE_ACTIVE {
-				fmt.Fprint(h.IOStreams.Out, color.GreenString("Branch %s is ready.", branchID))
+				fmt.Fprint(h.IOStreams.Out, color.GreenString("Branch %s is ready.", util.SanitizeTerminalText(branchID)))
 				return nil
 			}
 		}
@@ -251,7 +251,7 @@ func ResetAndSpinnerWait(ctx context.Context, h *internal.Helper, d cloud.TiDBCl
 	if m, _ := resetModel.(ui.SpinnerModel); m.Err != nil {
 		return m.Err
 	} else {
-		fmt.Fprintln(h.IOStreams.Out, color.GreenString(m.Output))
+		fmt.Fprintln(h.IOStreams.Out, color.GreenString(util.SanitizeTerminalText(m.Output)))
 	}
 	return nil
 }

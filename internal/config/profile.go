@@ -15,22 +15,18 @@
 package config
 
 import (
-	stderrors "errors"
 	"fmt"
-	"os"
 	"slices"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/tidbcloud/tidbcloud-cli/internal/config/store"
 	"github.com/tidbcloud/tidbcloud-cli/internal/prop"
-	"github.com/tidbcloud/tidbcloud-cli/internal/util"
 	"github.com/tidbcloud/tidbcloud-cli/internal/version"
 
 	"github.com/pelletier/go-toml"
-	"github.com/pingcap/errors"
 	"github.com/pingcap/log"
-	"github.com/spf13/afero"
 	"github.com/spf13/viper"
 	"go.uber.org/zap"
 )
@@ -73,8 +69,7 @@ func GetAllProfiles() ([]string, error) {
 func SetActiveProfile(name string) {
 	if name == "" {
 		name = "default"
-		viper.Set(prop.CurProfile, name)
-		err := viper.WriteConfig()
+		err := UpdateConfig(func(tree *toml.Tree) { tree.Set(prop.CurProfile, name) })
 		if err != nil {
 			log.Debug("failed to save current profile to config file", zap.Error(err))
 		}
@@ -155,34 +150,36 @@ func SaveAccessToken(expireAt time.Time, tokenType string, token string, insecur
 	return activeProfile.SaveAccessToken(expireAt, tokenType, token, insecureStorageUsed)
 }
 func (p *Profile) SaveAccessToken(expireAt time.Time, tokenType string, token string, insecureStorageUsed bool) error {
-	// Clean up the previous oauth_token from the config file or keyring, if there were one
-	err := DeleteAccessToken()
+	account := storedOAuthKeyringAccount(p.name)
+	tree, err := toml.TreeFromMap(viper.AllSettings())
 	if err != nil {
 		return err
 	}
-
-	if !insecureStorageUsed {
-		err := store.Set(p.name, token)
-		if err != nil {
-			if stderrors.Is(err, store.ErrNotSupported) {
-				return err
-			} else {
-				return errors.Annotate(err, "failed to save access token to keyring")
-			}
+	profileKey := strings.ToLower(p.name)
+	if insecureStorageUsed {
+		tree.SetPath([]string{profileKey, prop.AccessToken}, token)
+	} else if tree.HasPath([]string{profileKey, prop.AccessToken}) {
+		if err := tree.DeletePath([]string{profileKey, prop.AccessToken}); err != nil {
+			return err
 		}
 	}
-
 	if insecureStorageUsed {
-		viper.Set(fmt.Sprintf("%s.%s", p.name, prop.AccessToken), token)
+		if tree.HasPath([]string{profileKey, prop.TokenKeyringAccount}) {
+			if err := tree.DeletePath([]string{profileKey, prop.TokenKeyringAccount}); err != nil {
+				return err
+			}
+		}
+	} else {
+		tree.SetPath([]string{profileKey, prop.TokenKeyringAccount}, account)
 	}
-	viper.Set(fmt.Sprintf("%s.%s", p.name, prop.TokenExpiredAt), expireAt)
-	viper.Set(fmt.Sprintf("%s.%s", p.name, prop.TokenType), tokenType)
-	err = viper.WriteConfig()
-	if err != nil {
-		return errors.Annotate(err, "failed to save token info to config file")
+	tree.SetPath([]string{profileKey, prop.TokenExpiredAt}, expireAt)
+	tree.SetPath([]string{profileKey, prop.TokenType}, tokenType)
+	var next *string
+	if !insecureStorageUsed {
+		next = &token
 	}
-
-	return nil
+	_, err = changeProfileTokens(p.name, account, next, insecureStorageUsed, tree, systemTokenStore(), WriteConfig)
+	return err
 }
 
 func GetAccessToken() (string, error) {
@@ -194,7 +191,7 @@ func (p *Profile) GetAccessToken() (string, error) {
 		return token, nil
 	}
 
-	return store.Get(p.name)
+	return store.Get(storedOAuthKeyringAccount(p.name))
 }
 
 func ValidateToken() error {
@@ -216,61 +213,19 @@ func DeleteAccessToken() error {
 	return activeProfile.DeleteAccessToken()
 }
 func (p *Profile) DeleteAccessToken() error {
-	settings := viper.AllSettings()
-	t, err := toml.TreeFromMap(settings)
-	if err != nil {
-		return errors.Trace(err)
-	}
-
-	key := util.EncodeTomlKey(p.name)
-	if t.Has(fmt.Sprintf("%s.%s", p.name, prop.AccessToken)) {
-		// Delete() will treat the key as a toml key, so we need to quote the key. Other functions in Tree treat the key
-		// as a string path.
-		// see https://github.com/pelletier/go-toml/blob/v1.9.5/toml.go#L409,
-		// https://github.com/pelletier/go-toml/blob/v1.9.5/toml.go#L57.
-		err := t.Delete(fmt.Sprintf("%s.%s", key, prop.AccessToken))
-		if err != nil {
-			return err
-		}
-	}
-
-	if t.Has(fmt.Sprintf("%s.%s", p.name, prop.TokenType)) {
-		err = t.Delete(fmt.Sprintf("%s.%s", key, prop.TokenType))
-		if err != nil {
-			return err
-		}
-	}
-
-	if t.Has(fmt.Sprintf("%s.%s", p.name, prop.TokenExpiredAt)) {
-		err = t.Delete(fmt.Sprintf("%s.%s", key, prop.TokenExpiredAt))
-		if err != nil {
-			return err
-		}
-	}
-
-	fs := afero.NewOsFs()
-	file, err := fs.OpenFile(viper.ConfigFileUsed(), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
-	if err != nil {
-		return errors.Trace(err)
-	}
-	defer file.Close()
-
-	s := t.String()
-	_, err = file.WriteString(s)
-	if err != nil {
-		return errors.Trace(err)
-	}
-
-	// Refresh config from disk because we directly changed the config file, and viper doesn't know about it.
-	err = viper.ReadInConfig()
+	tree, err := toml.TreeFromMap(viper.AllSettings())
 	if err != nil {
 		return err
 	}
-
-	err = store.Delete(p.name)
-	if !stderrors.Is(err, store.ErrNotSupported) {
-		return err
+	profileKey := strings.ToLower(p.name)
+	for _, property := range []string{prop.AccessToken, prop.TokenType, prop.TokenExpiredAt, prop.TokenKeyringAccount} {
+		path := []string{profileKey, property}
+		if tree.HasPath(path) {
+			if err := tree.DeletePath(path); err != nil {
+				return err
+			}
+		}
 	}
-
-	return nil
+	_, err = changeProfileTokens(p.name, "", nil, true, tree, systemTokenStore(), WriteConfig)
+	return err
 }

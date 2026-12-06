@@ -18,6 +18,8 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
+
 	"github.com/fatih/color"
 	"github.com/juju/errors"
 	"github.com/spf13/cobra"
@@ -177,7 +179,7 @@ func CreateCmd(h *internal.Helper) *cobra.Command {
 			if err != nil {
 				return errors.Trace(err)
 			}
-			_, err = fmt.Fprintln(h.IOStreams.Out, color.GreenString("audit log filter rule %s created", *resp.FilterRuleId))
+			_, err = fmt.Fprintln(h.IOStreams.Out, color.GreenString("audit log filter rule %s created", util.SanitizeTerminalText(*resp.FilterRuleId)))
 			if err != nil {
 				return err
 			}

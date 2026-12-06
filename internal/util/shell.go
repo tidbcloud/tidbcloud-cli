@@ -156,3 +156,9 @@ func connectionError(dsn string, err error) error {
 	detail := strings.ReplaceAll(err.Error(), dsn, "<DSN omitted>")
 	return fmt.Errorf("can't open connection: %s", redact.Text(detail))
 }
+
+// SQLPromptName renders a resource name literally inside a usql prompt template.
+// usql can expand percent directives into terminal controls after sanitization.
+func SQLPromptName(name string) string {
+	return strings.ReplaceAll(SanitizeTerminalText(name), "%", "%%")
+}

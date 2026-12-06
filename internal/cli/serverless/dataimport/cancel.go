@@ -156,7 +156,7 @@ func CancelCmd(h *internal.Helper) *cobra.Command {
 				return errors.Trace(err)
 			}
 
-			fmt.Fprintln(h.IOStreams.Out, color.GreenString("Import task %s has been canceled.", importID))
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString("Import task %s has been canceled.", util.SanitizeTerminalText(importID)))
 			return nil
 		},
 	}
