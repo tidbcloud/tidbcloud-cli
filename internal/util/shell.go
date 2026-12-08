@@ -42,6 +42,7 @@ func ExecuteSqlDialog(ctx context.Context, clusterType, userName, host, port str
 	if err != nil {
 		return err
 	}
+	defer h.IO().Close()
 
 	var dsn string
 	if pass == nil {
@@ -68,6 +69,7 @@ func ExecuteSqlDialogWithTLS(ctx context.Context, userName, host, port string, p
 	if err != nil {
 		return err
 	}
+	defer h.IO().Close()
 
 	const tlsConfigName = "tidb-nextgen"
 	if err := mysql.RegisterTLSConfig(tlsConfigName, tlsConfig); err != nil {
@@ -102,16 +104,16 @@ func newSQLHandler() (*handler.Handler, error) {
 	if err != nil {
 		return nil, fmt.Errorf("can't get current user: %s", err.Error())
 	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return nil, err
+	}
 	// https://github.com/xo/usql/commit/074448a65adcebe1391879a15ffe8c16493bf9fa
 	interactive := isatty.IsTerminal(os.Stdout.Fd()) && isatty.IsTerminal(os.Stdin.Fd())
 	cygwin := isatty.IsCygwinTerminal(os.Stdout.Fd()) && isatty.IsCygwinTerminal(os.Stdin.Fd())
 	l, err := rline.New(interactive, cygwin, false, "", env.HistoryFile(u))
 	if err != nil {
 		return nil, fmt.Errorf("can't open history file: %s", err.Error())
-	}
-	wd, err := os.Getwd()
-	if err != nil {
-		return nil, err
 	}
 	return handler.New(l, u, wd, true), nil
 }

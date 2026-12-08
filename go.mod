@@ -62,7 +62,6 @@ require (
 	github.com/aymanbagabas/go-osc52/v2 v2.0.1 // indirect
 	github.com/aymerick/douceur v0.2.0 // indirect
 	github.com/charmbracelet/harmonica v0.2.0 // indirect
-	github.com/chzyer/test v1.0.0 // indirect
 	github.com/containerd/console v1.0.4-0.20230313162750-1ae8d489ac81 // indirect
 	github.com/cpuguy83/go-md2man/v2 v2.0.3 // indirect
 	github.com/danieljoos/wincred v1.2.1 // indirect
@@ -122,3 +121,5 @@ require (
 )
 
 replace github.com/tidbcloud/tidbcloud-cli/pkg => ./pkg
+
+replace github.com/gohxs/readline => ./third_party/readline
