@@ -71,7 +71,8 @@ func run(ctx context.Context, args []string, keys map[string]ed25519.PublicKey, 
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		return fmt.Errorf("automatic installation supports Linux and macOS")
 	}
-	if *parentPID < 0 || *parentPID == 1 {
+	// A container's installer shell can legitimately be PID 1.
+	if *parentPID < 0 {
 		return fmt.Errorf("invalid installer parent process")
 	}
 	mirror := strings.TrimRight(os.Getenv("TICLOUD_MIRRORS"), "/")

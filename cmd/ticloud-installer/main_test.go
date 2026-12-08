@@ -82,7 +82,7 @@ func TestInstallerAuthenticatesFirstInstallation(t *testing.T) {
 	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" {
 		t.Skip("bootstrap installation supports Linux/macOS")
 	}
-	for _, name := range []string{"valid", "bad signature", "tampered archive", "missing signature", "unknown key", "invalid mirror"} {
+	for _, name := range []string{"valid", "parent pid 1", "negative parent pid", "bad signature", "tampered archive", "missing signature", "unknown key", "invalid mirror"} {
 		t.Run(name, func(t *testing.T) {
 			keys, data, sig, archive, _ := installerFixture(t)
 			if name == "bad signature" {
@@ -120,9 +120,15 @@ func TestInstallerAuthenticatesFirstInstallation(t *testing.T) {
 				keys = nil
 			}
 			var out bytes.Buffer
-			err := run(context.Background(), []string{"--version", "v1.2.3"}, keys, server.Client(), server.URL, &out)
+			args := []string{"--version", "v1.2.3"}
+			if name == "parent pid 1" {
+				args = append(args, "--parent-pid", "1")
+			} else if name == "negative parent pid" {
+				args = append(args, "--parent-pid", "-1")
+			}
+			err := run(context.Background(), args, keys, server.Client(), server.URL, &out)
 			target := filepath.Join(home, "bin", "ticloud")
-			if name == "valid" {
+			if name == "valid" || name == "parent pid 1" {
 				require.NoError(t, err)
 				binary, e := os.ReadFile(target)
 				require.NoError(t, e)
