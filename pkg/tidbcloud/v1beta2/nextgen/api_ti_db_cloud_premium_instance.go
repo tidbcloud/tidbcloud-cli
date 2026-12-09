@@ -1546,7 +1546,7 @@ func (r ApiTidbServiceUpdateTidbRequest) Execute() (*Nextgenv1beta2Tidb, *http.R
 /*
 TidbServiceUpdateTidb Update a TiDB Cloud Premium instance
 
-Updates the configuration of a specific TiDB Cloud Premium instance. You can modify the following fields: `displayName` and `maxRcu`.
+Updates the configuration of a specific TiDB Cloud Premium instance. You can modify the following fields: `displayName`, `maxRcu`, and `baselineRcu`. The two capacity fields are mutually exclusive.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param tidbTidbId The ID of the TiDB Cloud Premium instance to update.

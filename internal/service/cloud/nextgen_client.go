@@ -56,6 +56,8 @@ type NextGenClient interface {
 	UpdatePublicConnectionSetting(ctx context.Context, tidbID string, body *nextgen.V1beta2PublicConnectionSetting) (*nextgen.V1beta2PublicConnectionSetting, error)
 	GetCmekAccessIAMPrincipal(ctx context.Context, regionID string) (*nextgen.V1beta2CmekAccessIamPrincipal, error)
 	VerifyCmekAccessIAMPrincipal(ctx context.Context, key *nextgen.V1beta2CustomerManagedEncryptionKey) (*nextgen.V1beta2VerifyCmekAccessIamPrincipalResponse, error)
+	ValidateCMEK(context.Context, *nextgen.V1beta2ValidateCmekRequest) (*nextgen.V1beta2CmekValidation, error)
+	GetCMEKValidation(context.Context, string) (*nextgen.V1beta2CmekValidation, error)
 }
 
 type NextGenClientDelegate struct {
@@ -224,6 +226,16 @@ func (d *NextGenClientDelegate) GetCmekAccessIAMPrincipal(ctx context.Context, r
 func (d *NextGenClientDelegate) VerifyCmekAccessIAMPrincipal(ctx context.Context, key *nextgen.V1beta2CustomerManagedEncryptionKey) (*nextgen.V1beta2VerifyCmekAccessIamPrincipalResponse, error) {
 	result, response, err := d.client.CustomerManagedEncryptionKeyServiceAPI.CustomerManagedEncryptionKeyServiceVerifyCmekAccessIamPrincipal(ctx).
 		Key(*key).Execute()
+	return result, parseNextGenError(err, response)
+}
+
+func (d *NextGenClientDelegate) ValidateCMEK(ctx context.Context, body *nextgen.V1beta2ValidateCmekRequest) (*nextgen.V1beta2CmekValidation, error) {
+	result, response, err := d.client.CustomerManagedEncryptionKeyServiceAPI.CustomerManagedEncryptionKeyServiceValidateCmek(ctx).Body(*body).Execute()
+	return result, parseNextGenError(err, response)
+}
+
+func (d *NextGenClientDelegate) GetCMEKValidation(ctx context.Context, id string) (*nextgen.V1beta2CmekValidation, error) {
+	result, response, err := d.client.CustomerManagedEncryptionKeyServiceAPI.CustomerManagedEncryptionKeyServiceGetCmekValidation(ctx, id).Execute()
 	return result, parseNextGenError(err, response)
 }
 

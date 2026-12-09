@@ -37,7 +37,7 @@ func TestCreateCMEK(t *testing.T) {
 	} {
 		t.Run(tc.region, func(t *testing.T) {
 			var calls []string
-			var verified *api.V1beta2CustomerManagedEncryptionKey
+
 			client := &fakeNextGenClient{
 				principal: func(_ context.Context, region string) (*api.V1beta2CmekAccessIamPrincipal, error) {
 					calls = append(calls, "principal")
@@ -46,17 +46,25 @@ func TestCreateCMEK(t *testing.T) {
 					require.NoError(t, json.Unmarshal([]byte(tc.principal), &result))
 					return &result, nil
 				},
-				verifyCMEK: func(_ context.Context, key *api.V1beta2CustomerManagedEncryptionKey) (*api.V1beta2VerifyCmekAccessIamPrincipalResponse, error) {
-					calls = append(calls, "verify")
-					verified = key
+				validateCMEK: func(_ context.Context, key *api.V1beta2ValidateCmekRequest) (*api.V1beta2CmekValidation, error) {
+					calls = append(calls, "validate")
+
 					payload, err := json.Marshal(key)
 					require.NoError(t, err)
-					require.JSONEq(t, `{"regionId":"`+tc.region+`","servicePlan":"Premium",`+tc.key+`}`, string(payload))
-					return &api.V1beta2VerifyCmekAccessIamPrincipalResponse{Valid: api.PtrBool(true)}, nil
+					var expected map[string]any
+					require.NoError(t, json.Unmarshal([]byte(`{"regionId":"`+tc.region+`","servicePlan":"Premium",`+tc.key+`}`), &expected))
+					delete(expected, "awsPrincipal")
+					delete(expected, "aliyunPrincipal")
+					var actual map[string]any
+					require.NoError(t, json.Unmarshal(payload, &actual))
+					require.Equal(t, expected, actual)
+					return &api.V1beta2CmekValidation{ValidationId: api.PtrString("55"), State: api.V1BETA2CMEKVALIDATIONSTATE_SUCCEEDED.Ptr()}, nil
 				},
 				create: func(_ context.Context, body *api.Nextgenv1beta2Tidb) (*api.Nextgenv1beta2Tidb, error) {
 					calls = append(calls, "create")
-					require.Same(t, verified, body.DualLayerDataEncryption.Cmek)
+					payload, err := json.Marshal(body.DualLayerDataEncryption.Cmek)
+					require.NoError(t, err)
+					require.JSONEq(t, `{"regionId":"`+tc.region+`","servicePlan":"Premium",`+tc.key+`}`, string(payload))
 					require.Nil(t, body.DualLayerDataEncryption.DefaultKey)
 					require.Nil(t, body.DualLayerDataEncryption.NoEncryption)
 					require.Equal(t, "4078", (*body.Labels)[projectIDLabel])
@@ -68,7 +76,7 @@ func TestCreateCMEK(t *testing.T) {
 			require.NoError(t, err)
 			cmd.SetArgs(args[1:])
 			require.NoError(t, cmd.Execute())
-			require.Equal(t, []string{"principal", "verify", "create"}, calls)
+			require.Equal(t, []string{"principal", "validate", "create"}, calls)
 		})
 	}
 }
@@ -96,7 +104,7 @@ func TestCMEKInputRejectedBeforeClient(t *testing.T) {
 }
 
 func TestCMEKFailureStopsCreate(t *testing.T) {
-	for _, failure := range []string{"principal error", "missing principal", "verify error", "not valid"} {
+	for _, failure := range []string{"principal error", "missing principal", "validate error", "validation failed"} {
 		t.Run(failure, func(t *testing.T) {
 			sentinel := errors.New(failure)
 			client := &fakeNextGenClient{
@@ -109,19 +117,19 @@ func TestCMEKFailureStopsCreate(t *testing.T) {
 					}
 					return &api.V1beta2CmekAccessIamPrincipal{Aws: &api.CmekAccessIamPrincipalAwsCmekPrincipal{AccountId: api.PtrString("123")}}, nil
 				},
-				verifyCMEK: func(context.Context, *api.V1beta2CustomerManagedEncryptionKey) (*api.V1beta2VerifyCmekAccessIamPrincipalResponse, error) {
-					if failure == "verify error" {
+				validateCMEK: func(context.Context, *api.V1beta2ValidateCmekRequest) (*api.V1beta2CmekValidation, error) {
+					if failure == "validate error" {
 						return nil, sentinel
 					}
-					return &api.V1beta2VerifyCmekAccessIamPrincipalResponse{FailReason: api.PtrString("key policy denies access")}, nil
+					return &api.V1beta2CmekValidation{ValidationId: api.PtrString("55"), State: api.V1BETA2CMEKVALIDATIONSTATE_FAILED.Ptr(), FailureMessage: api.PtrString("key policy denies access")}, nil
 				},
 			}
 			cmd := createCmd(helperWithNextGenClient(client), premiumPlan)
 			cmd.SetArgs([]string{"--display-name", "cmek-test", "--region", "aws-us-west-2", "--max-rcu", "5000", "--encryption", "cmek", "--cmek-key-arn", "key"})
 			err := cmd.Execute() // An unexpected create request would panic.
-			if failure == "principal error" || failure == "verify error" {
+			if failure == "principal error" || failure == "validate error" {
 				require.ErrorIs(t, err, sentinel)
-			} else if failure == "not valid" {
+			} else if failure == "validation failed" {
 				require.ErrorContains(t, err, "key policy denies access")
 			} else {
 				require.ErrorContains(t, err, "no AWS CMEK principal")

@@ -35,9 +35,11 @@ import (
 )
 
 type fakeNextGenClient struct {
-	bindPrivate   func(context.Context, string, *api.Nextgenv1beta2PrivateEndpointConnection) (*api.Nextgenv1beta2PrivateEndpointConnection, error)
-	getPrivate    func(context.Context, string, string) (*api.Nextgenv1beta2PrivateEndpointConnection, error)
-	unbindPrivate func(context.Context, string, string) (*api.Nextgenv1beta2PrivateEndpointConnection, error)
+	validateCMEK      func(context.Context, *api.V1beta2ValidateCmekRequest) (*api.V1beta2CmekValidation, error)
+	getCMEKValidation func(context.Context, string) (*api.V1beta2CmekValidation, error)
+	bindPrivate       func(context.Context, string, *api.Nextgenv1beta2PrivateEndpointConnection) (*api.Nextgenv1beta2PrivateEndpointConnection, error)
+	getPrivate        func(context.Context, string, string) (*api.Nextgenv1beta2PrivateEndpointConnection, error)
+	unbindPrivate     func(context.Context, string, string) (*api.Nextgenv1beta2PrivateEndpointConnection, error)
 
 	listPrivate    func(context.Context, string, int32, string) (*api.Nextgenv1beta2ListPrivateEndpointConnectionsResponse, error)
 	privateService func(context.Context, string) (*api.Nextgenv1beta2PrivateLinkService, error)
@@ -101,6 +103,13 @@ func (f *fakeNextGenClient) GetCmekAccessIAMPrincipal(ctx context.Context, regio
 
 func (f *fakeNextGenClient) VerifyCmekAccessIAMPrincipal(ctx context.Context, key *api.V1beta2CustomerManagedEncryptionKey) (*api.V1beta2VerifyCmekAccessIamPrincipalResponse, error) {
 	return f.verifyCMEK(ctx, key)
+}
+
+func (f *fakeNextGenClient) ValidateCMEK(ctx context.Context, body *api.V1beta2ValidateCmekRequest) (*api.V1beta2CmekValidation, error) {
+	return f.validateCMEK(ctx, body)
+}
+func (f *fakeNextGenClient) GetCMEKValidation(ctx context.Context, id string) (*api.V1beta2CmekValidation, error) {
+	return f.getCMEKValidation(ctx, id)
 }
 
 func helperWithNextGenClient(client cloud.NextGenClient) *internal.Helper {

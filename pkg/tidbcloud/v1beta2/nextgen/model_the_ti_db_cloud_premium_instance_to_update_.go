@@ -227,11 +227,11 @@ func (o TheTiDBCloudPremiumInstanceToUpdate) ToMap() (map[string]interface{}, er
 	if !IsNil(o.MinRcu) {
 		toSerialize["minRcu"] = o.MinRcu
 	}
-	if !IsNil(o.BaselineRcu) {
-		toSerialize["baselineRcu"] = o.BaselineRcu
-	}
 	if !IsNil(o.MaxRcu) {
 		toSerialize["maxRcu"] = o.MaxRcu
+	}
+	if !IsNil(o.BaselineRcu) {
+		toSerialize["baselineRcu"] = o.BaselineRcu
 	}
 	if !IsNil(o.ReservedCapacityTemplateId) {
 		toSerialize["reservedCapacityTemplateId"] = o.ReservedCapacityTemplateId

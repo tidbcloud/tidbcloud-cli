@@ -2012,6 +2012,133 @@
           "PrivateEndpointConnectionService"
         ]
       }
+    },
+    "/cmeks:validate": {
+      "post": {
+        "summary": "Validate a CMEK",
+        "description": "Starts an asynchronous validation that TiDB Cloud can use the key: the platform performs real encrypt and decrypt calls with the identity your clusters will use. Poll Get CMEK validation until the state is SUCCEEDED or FAILED. Creating a cluster or enabling CMEK with this key requires a successful validation within the last 10 minutes.",
+        "operationId": "CustomerManagedEncryptionKeyService_ValidateCmek",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1beta2CmekValidation"
+            }
+          },
+          "400": {
+            "description": "A request field is invalid.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          },
+          "401": {
+            "description": "The API key cannot be authenticated.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          },
+          "403": {
+            "description": "The API key does not have permission to access the resource.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          },
+          "429": {
+            "description": "You have exceeded the rate limit.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          },
+          "500": {
+            "description": "Internal server error.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "body",
+            "in": "body",
+            "required": true,
+            "schema": {
+              "$ref": "#/definitions/v1beta2ValidateCmekRequest"
+            }
+          }
+        ],
+        "tags": [
+          "CustomerManagedEncryptionKeyService"
+        ]
+      }
+    },
+    "/cmeks/validations/{validationId}": {
+      "get": {
+        "summary": "Get a CMEK validation",
+        "description": "Returns the state of a CMEK validation. A failed validation includes the reason reported by your KMS or by the platform.",
+        "operationId": "CustomerManagedEncryptionKeyService_GetCmekValidation",
+        "responses": {
+          "200": {
+            "description": "A successful response.",
+            "schema": {
+              "$ref": "#/definitions/v1beta2CmekValidation"
+            }
+          },
+          "400": {
+            "description": "A request field is invalid.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          },
+          "401": {
+            "description": "The API key cannot be authenticated.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          },
+          "403": {
+            "description": "The API key does not have permission to access the resource.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          },
+          "429": {
+            "description": "You have exceeded the rate limit.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          },
+          "500": {
+            "description": "Internal server error.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          },
+          "default": {
+            "description": "An unexpected error response.",
+            "schema": {
+              "$ref": "#/definitions/rpcStatus"
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "validationId",
+            "description": "The ID of the CMEK validation.",
+            "in": "path",
+            "required": true,
+            "type": "string"
+          }
+        ],
+        "tags": [
+          "CustomerManagedEncryptionKeyService"
+        ]
+      }
     }
   },
   "definitions": {
@@ -3406,6 +3533,168 @@
           ]
         }
       }
+    },
+    "v1beta2CmekValidation": {
+      "type": "object",
+      "properties": {
+        "validationId": {
+          "type": "string",
+          "description": "The ID of the validation.",
+          "readOnly": true
+        },
+        "regionId": {
+          "type": "string",
+          "description": "The region of the key, in the format of `{cloud_provider}-{region_code}`.",
+          "readOnly": true
+        },
+        "kmsKeyArn": {
+          "type": "string",
+          "description": "The validated key ARN.",
+          "readOnly": true
+        },
+        "state": {
+          "readOnly": true,
+          "allOf": [
+            {
+              "$ref": "#/definitions/v1beta2CmekValidationState"
+            }
+          ]
+        },
+        "failureMessage": {
+          "type": "string",
+          "description": "The reason when the state is FAILED, including the KMS request ID when your cloud provider returned one.",
+          "readOnly": true
+        },
+        "customerManagedEncryptionKeyId": {
+          "type": "string",
+          "description": "The ID of the registered CMEK, set when a registration request succeeded.",
+          "readOnly": true
+        },
+        "createTime": {
+          "type": "string",
+          "format": "date-time",
+          "readOnly": true
+        },
+        "completeTime": {
+          "type": "string",
+          "format": "date-time",
+          "readOnly": true
+        },
+        "expireTime": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Creating a cluster or enabling CMEK accepts this validation until this time.",
+          "readOnly": true
+        },
+        "failure": {
+          "description": "The machine-readable failure, set when the state is FAILED.",
+          "readOnly": true,
+          "allOf": [
+            {
+              "$ref": "#/definitions/v1beta2CmekValidationFailure"
+            }
+          ]
+        }
+      }
+    },
+    "v1beta2CmekValidationFailure": {
+      "type": "object",
+      "properties": {
+        "reason": {
+          "description": "The failure category.",
+          "readOnly": true,
+          "allOf": [
+            {
+              "$ref": "#/definitions/CmekValidationFailureReason"
+            }
+          ]
+        },
+        "stage": {
+          "description": "The step that failed.",
+          "readOnly": true,
+          "allOf": [
+            {
+              "$ref": "#/definitions/CmekValidationFailureStage"
+            }
+          ]
+        },
+        "retryable": {
+          "type": "boolean",
+          "description": "Whether validating again can succeed without a change on your side.",
+          "readOnly": true
+        },
+        "guidance": {
+          "type": "string",
+          "description": "What to correct before validating again.",
+          "readOnly": true
+        },
+        "providerRequestId": {
+          "type": "string",
+          "description": "The cloud provider's request ID, when it returned one.",
+          "readOnly": true
+        }
+      }
+    },
+    "CmekValidationFailureStage": {
+      "type": "string",
+      "enum": [
+        "PREPARE_ROLE",
+        "ASSUME_ROLE",
+        "ENCRYPT",
+        "DECRYPT",
+        "REGISTER"
+      ],
+      "description": " - PREPARE_ROLE: Preparing the TiDB Cloud identity that calls your KMS.\n - ASSUME_ROLE: Assuming that identity.\n - ENCRYPT: Encrypting test data with the key.\n - DECRYPT: Decrypting the test data with the key.\n - REGISTER: Creating the registration after a successful check."
+    },
+    "CmekValidationFailureReason": {
+      "type": "string",
+      "enum": [
+        "ACCESS_DENIED",
+        "KEY_DISABLED",
+        "KEY_NOT_FOUND",
+        "UNSUPPORTED_KEY_OR_ACCESS",
+        "TIMEOUT",
+        "PLATFORM_UNAVAILABLE",
+        "PLATFORM_ERROR"
+      ],
+      "description": " - ACCESS_DENIED: The key policy or permissions deny TiDB Cloud's KMS call. Fix the key policy, then validate again.\n - KEY_DISABLED: The key is disabled or pending deletion. Enable the key, then validate again.\n - KEY_NOT_FOUND: The key does not exist, or is not visible to TiDB Cloud (Alibaba Cloud reports an unauthorized key this way).\n - UNSUPPORTED_KEY_OR_ACCESS: The key type or the KMS access path does not support the call, for example an asymmetric key, or an Alibaba Cloud KMS instance not shared with the TiDB Cloud account.\n - TIMEOUT: The check did not finish in time. Retry.\n - PLATFORM_UNAVAILABLE: The validation service was temporarily unavailable. Retry.\n - PLATFORM_ERROR: Another TiDB Cloud failure. Retry, and contact support if it persists."
+    },
+    "v1beta2CmekValidationState": {
+      "type": "string",
+      "enum": [
+        "VALIDATING",
+        "SUCCEEDED",
+        "FAILED",
+        "REGISTERED"
+      ],
+      "description": " - VALIDATING: The platform is calling your KMS.\n - SUCCEEDED: The key can be used by TiDB Cloud in this region.\n - FAILED: The key cannot be used; see `failure_message`.\n - REGISTERED: BYOC registered the key without KMS validation. Do not poll."
+    },
+    "v1beta2ValidateCmekRequest": {
+      "type": "object",
+      "properties": {
+        "regionId": {
+          "type": "string",
+          "description": "The region where the CMEK is located, in the format of `{cloud_provider}-{region_code}`. For example, `aws-us-west-2`."
+        },
+        "servicePlan": {
+          "$ref": "#/definitions/v1beta1ServicePlan"
+        },
+        "awsKms": {
+          "$ref": "#/definitions/CustomerManagedEncryptionKeyAwsKms"
+        },
+        "aliyunKms": {
+          "$ref": "#/definitions/CustomerManagedEncryptionKeyAliyunKms"
+        },
+        "resourcePoolId": {
+          "type": "string",
+          "x-nullable": true,
+          "description": "The ID of an existing resource pool the key will be used in. Set it when the target pool already exists (creating a TiDB cluster in a selected pool, or enabling dual-layer data encryption on a cluster in that pool); the validation then runs under that pool's data-plane account. Omit it for a cluster that will get a new pool."
+        }
+      },
+      "required": [
+        "regionId",
+        "servicePlan"
+      ]
     }
   },
   "x-tagGroups": [

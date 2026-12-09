@@ -18,11 +18,13 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/tidbcloud/tidbcloud-cli/internal"
 	"github.com/tidbcloud/tidbcloud-cli/internal/flag"
 	"github.com/tidbcloud/tidbcloud-cli/internal/output"
 	"github.com/tidbcloud/tidbcloud-cli/internal/service/cloud"
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
 	api "github.com/tidbcloud/tidbcloud-cli/pkg/tidbcloud/v1beta2/nextgen"
 
 	"github.com/spf13/cobra"
@@ -89,7 +91,14 @@ func cmekProvider(regionID string) (string, error) {
 	return provider, nil
 }
 
+const (
+	cmekValidationPollInterval = 2 * time.Second
+	cmekValidationTimeout      = 8 * time.Minute
+)
+
 func verifiedCMEK(ctx context.Context, client cloud.NextGenClient, regionID, keyARN string) (*api.V1beta2CustomerManagedEncryptionKey, error) {
+	ctx, cancel := context.WithTimeout(ctx, cmekValidationTimeout)
+	defer cancel()
 	principal, err := client.GetCmekAccessIAMPrincipal(ctx, regionID)
 	if err != nil {
 		return nil, err
@@ -112,12 +121,53 @@ func verifiedCMEK(ctx context.Context, client cloud.NextGenClient, regionID, key
 		key.AliyunKms = api.NewCustomerManagedEncryptionKeyAliyunKms(keyARN)
 		key.AliyunPrincipal = &aliyun
 	}
-	result, err := client.VerifyCmekAccessIAMPrincipal(ctx, key)
+	request := api.NewV1beta2ValidateCmekRequest(regionID, api.V1BETA1SERVICEPLAN_PREMIUM)
+	request.AwsKms, request.AliyunKms = key.AwsKms, key.AliyunKms
+	validation, err := client.ValidateCMEK(ctx, request)
 	if err != nil {
 		return nil, err
 	}
-	if !result.GetValid() {
-		return nil, fmt.Errorf("CMEK access verification failed: %s", result.GetFailReason())
+	if validation == nil || validation.GetValidationId() == "" {
+		return nil, fmt.Errorf("the API returned no CMEK validation ID")
 	}
-	return key, nil
+	id := validation.GetValidationId()
+	ticker := time.NewTicker(cmekValidationPollInterval)
+	defer ticker.Stop()
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		if validation == nil || validation.GetValidationId() != id {
+			return nil, fmt.Errorf("the API returned an unexpected CMEK validation ID")
+		}
+		switch validation.GetState() {
+		case api.V1BETA2CMEKVALIDATIONSTATE_SUCCEEDED:
+			if expires, ok := validation.GetExpireTimeOk(); ok && !time.Now().Before(*expires) {
+				return nil, fmt.Errorf("CMEK validation %q has expired; retry creation to validate again", id)
+			}
+			return key, nil
+		case api.V1BETA2CMEKVALIDATIONSTATE_FAILED:
+			message := validation.GetFailureMessage()
+			failure := validation.GetFailure()
+			if message == "" {
+				message = string(failure.GetReason())
+			}
+			if guidance := failure.GetGuidance(); guidance != "" {
+				message += "; " + guidance
+			}
+			return nil, fmt.Errorf("CMEK validation %q failed: %s", id, util.SanitizeTerminalText(message))
+		case api.V1BETA2CMEKVALIDATIONSTATE_VALIDATING:
+		default:
+			return nil, fmt.Errorf("unexpected CMEK validation state %q", validation.GetState())
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-ticker.C:
+		}
+		validation, err = client.GetCMEKValidation(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+	}
 }
