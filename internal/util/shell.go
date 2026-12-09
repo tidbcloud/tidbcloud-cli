@@ -173,14 +173,14 @@ func generateDsnWithPassword(clusterType string, userName string, host string, p
 }
 
 func generateDsn(clusterType, userName, host, port string, pass *string) (string, error) {
-	if !validSQLHost(host) {
-		return "", errors.New("SQL host must be a hostname or IP address without a port")
+	tlsMode := "tidb"
+	if clusterType == DEDICATED {
+		tlsMode = "skip-verify"
 	}
-	portNumber, err := strconv.ParseUint(port, 10, 16)
-	if err != nil || portNumber == 0 {
-		return "", errors.New("SQL port must be an integer between 1 and 65535")
+	dsn, err := buildTiDBShellDSN(userName, host, port, pass, tlsMode)
+	if err != nil {
+		return "", err
 	}
-	var tlsMode string
 	if clusterType == SERVERLESS {
 		err := mysql.RegisterTLSConfig("tidb", &tls.Config{
 			MinVersion: tls.VersionTLS12,
@@ -189,22 +189,10 @@ func generateDsn(clusterType, userName, host, port string, pass *string) (string
 		if err != nil {
 			return "", err
 		}
-		tlsMode = "tidb"
-	} else if clusterType == DEDICATED {
-		tlsMode = "skip-verify"
-	} else {
+	} else if clusterType != DEDICATED {
 		return "", fmt.Errorf("unsupported cluster type: %s", clusterType)
 	}
-	u := url.URL{
-		Scheme:   "tidb",
-		User:     url.User(userName),
-		Host:     net.JoinHostPort(host, strconv.FormatUint(portNumber, 10)),
-		RawQuery: url.Values{"tls": {tlsMode}}.Encode(),
-	}
-	if pass != nil {
-		u.User = url.UserPassword(userName, *pass)
-	}
-	return u.String(), nil
+	return dsn, nil
 }
 
 func validSQLHost(host string) bool {
