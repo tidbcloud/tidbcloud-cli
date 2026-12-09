@@ -42,7 +42,7 @@ func ExecuteSqlDialog(ctx context.Context, clusterType, userName, host, port str
 	if err != nil {
 		return err
 	}
-	defer h.IO().Close()
+	defer closeSQLHandler(h)
 
 	var dsn string
 	if pass == nil {
@@ -69,7 +69,7 @@ func ExecuteSqlDialogWithTLS(ctx context.Context, userName, host, port string, p
 	if err != nil {
 		return err
 	}
-	defer h.IO().Close()
+	defer closeSQLHandler(h)
 
 	const tlsConfigName = "tidb-nextgen"
 	if err := mysql.RegisterTLSConfig(tlsConfigName, tlsConfig); err != nil {
@@ -116,6 +116,13 @@ func newSQLHandler() (*handler.Handler, error) {
 		return nil, fmt.Errorf("can't open history file: %s", err.Error())
 	}
 	return handler.New(l, u, wd, true), nil
+}
+
+// Roll back before Close: usql refuses to close a handler with an active transaction.
+func closeSQLHandler(h *handler.Handler) {
+	_ = h.Rollback()
+	_ = h.Close()
+	_ = h.IO().Close()
 }
 
 type sqlDialog interface {
