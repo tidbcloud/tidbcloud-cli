@@ -44,6 +44,7 @@ func (c ShellOpts) NonInteractiveFlags() []string {
 		flag.BranchID,
 		flag.User,
 		flag.Password,
+		flag.PasswordFile,
 	}
 }
 
@@ -65,6 +66,15 @@ func (c *ShellOpts) MarkInteractive(cmd *cobra.Command) error {
 	// Mark required flags
 	if !c.interactive {
 		for _, fn := range c.RequiredFlags() {
+			if cmd.Flags().Changed(flag.PasswordFile) {
+				id, err := cmd.Flags().GetString(fn)
+				if err != nil {
+					return err
+				}
+				if id == "" {
+					return fmt.Errorf("required flag(s) %q not set", fn)
+				}
+			}
 			err := cmd.MarkFlagRequired(fn)
 			if err != nil {
 				return err
@@ -91,11 +101,11 @@ The connection forces the [ANSI SQL mode](https://dev.mysql.com/doc/refman/8.0/e
   Connect to a branch with default user in non-interactive mode:
   $ %[1]s serverless branch shell -c <cluster-id> -b <branch-id>
 
-  Connect to a branch with default user and password in non-interactive mode:
-  $ %[1]s serverless branch shell -c <cluster-id> -b <branch-id> --password <password>
+  Connect to a branch with default user and a protected password file:
+  $ %[1]s serverless branch shell -c <cluster-id> -b <branch-id> --password-file /path/to/password-file
 
-  Connect to a branch with specific user and password in non-interactive mode:
-  $ %[1]s serverless branch shell -c <cluster-id> -b <branch-id> -u <user-name> --password <password>`, config.CliName),
+  Connect to a branch with specific user and a protected password file:
+  $ %[1]s serverless branch shell -c <cluster-id> -b <branch-id> -u <user-name> --password-file /path/to/password-file`, config.CliName),
 
 		PreRunE: func(cmd *cobra.Command, args []string) error {
 			err := opts.MarkInteractive(cmd)
@@ -105,8 +115,20 @@ The connection forces the [ANSI SQL mode](https://dev.mysql.com/doc/refman/8.0/e
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !h.IOStreams.CanPrompt {
+			if !h.IOStreams.CanPrompt && !cmd.Flags().Changed(flag.PasswordFile) {
 				return fmt.Errorf("the stdout is not a terminal")
+			}
+			var pass *string
+			if cmd.Flags().Changed(flag.PasswordFile) {
+				path, err := cmd.Flags().GetString(flag.PasswordFile)
+				if err != nil {
+					return err
+				}
+				value, err := util.ReadSecretFile(path)
+				if err != nil {
+					return err
+				}
+				pass = &value
 			}
 			ctx := cmd.Context()
 
@@ -116,7 +138,6 @@ The connection forces the [ANSI SQL mode](https://dev.mysql.com/doc/refman/8.0/e
 			}
 
 			var clusterID, branchID, userName string
-			var pass *string
 			if opts.interactive {
 				// interactive mode
 				project, err := cloud.GetSelectedProject(ctx, h.QueryPageSize, d)
@@ -227,7 +248,9 @@ The connection forces the [ANSI SQL mode](https://dev.mysql.com/doc/refman/8.0/e
 
 	shellCmd.Flags().StringP(flag.ClusterID, flag.ClusterIDShort, "", "The ID of the cluster.")
 	shellCmd.Flags().StringP(flag.BranchID, flag.BranchIDShort, "", "The ID of the branch.")
-	shellCmd.Flags().String(flag.Password, "", "The password of the user. Command-line values can be exposed in process arguments and shell history; omit this flag to enter the password through a hidden prompt.")
+	shellCmd.Flags().String(flag.Password, "", "The password of the user. Command-line values can be exposed in process arguments and shell history; use --password-file for automation or omit both flags for a hidden prompt.")
 	shellCmd.Flags().StringP(flag.User, flag.UserShort, "", "A specific user for login if not using the default user.")
+	shellCmd.Flags().String(flag.PasswordFile, "", "Read the SQL password from a protected regular file (up to 1 MiB); removes one trailing LF or CRLF. Must differ from SQL stdin. Mutually exclusive with --password.")
+	shellCmd.MarkFlagsMutuallyExclusive(flag.Password, flag.PasswordFile)
 	return shellCmd
 }

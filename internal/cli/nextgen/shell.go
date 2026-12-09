@@ -70,8 +70,8 @@ func shellCmdWithSelector(h *internal.Helper, plan planSpec, selectInstance inst
 		Args: cobra.NoArgs,
 		Example: fmt.Sprintf(`  $ %[1]s %[2]s shell
   $ %[1]s %[2]s shell -c <instance-id>
-  $ %[1]s %[2]s shell -c <instance-id> --password <password>
-  $ %[1]s %[2]s shell -c <instance-id> -u <user-name> --password <password>
+  $ %[1]s %[2]s shell -c <instance-id> --password-file /path/to/password-file
+  $ %[1]s %[2]s shell -c <instance-id> -u <user-name> --password-file /path/to/password-file
   $ %[1]s %[2]s shell --connection-type private-endpoint
   $ %[1]s %[2]s shell -c <instance-id> --connection-type private-endpoint
   $ %[1]s %[2]s shell -c <instance-id> --connection-type private-endpoint --endpoint <host>:4000`, config.CliName, plan.commandName),
@@ -107,8 +107,20 @@ func shellCmdWithSelector(h *internal.Helper, plan planSpec, selectInstance inst
 			return nil
 		},
 		RunE: func(cmd *cobra.Command, args []string) error {
-			if !h.IOStreams.CanPrompt {
+			if !h.IOStreams.CanPrompt && !cmd.Flags().Changed(flag.PasswordFile) {
 				return fmt.Errorf("the stdout is not a terminal")
+			}
+			var password *string
+			if cmd.Flags().Changed(flag.PasswordFile) {
+				path, err := cmd.Flags().GetString(flag.PasswordFile)
+				if err != nil {
+					return err
+				}
+				value, err := util.ReadSecretFile(path)
+				if err != nil {
+					return err
+				}
+				password = &value
 			}
 			client, err := h.NextGenClient()
 			if err != nil {
@@ -194,7 +206,6 @@ func shellCmdWithSelector(h *internal.Helper, plan planSpec, selectInstance inst
 				userName = "root"
 				fmt.Fprintln(h.IOStreams.Out, color.GreenString("Current user: ")+color.HiGreenString(userName))
 			}
-			var password *string
 			if !interactive && cmd.Flags().Changed(flag.Password) {
 				value, err := cmd.Flags().GetString(flag.Password)
 				if err != nil {
@@ -213,9 +224,11 @@ func shellCmdWithSelector(h *internal.Helper, plan planSpec, selectInstance inst
 	}
 	command.Flags().StringP(flag.ClusterID, flag.ClusterIDShort, "", "The ID of the instance.")
 	command.Flags().StringP(flag.User, flag.UserShort, "", "The SQL user name. The default is root.")
-	command.Flags().String(flag.Password, "", "The password of the SQL user. Command-line values can be exposed in process arguments and shell history; omit this flag to enter the password through a hidden prompt.")
+	command.Flags().String(flag.Password, "", "The password of the SQL user. Command-line values can be exposed in process arguments and shell history; use --password-file for automation or omit both flags for a hidden prompt.")
 	command.Flags().StringVar(&connection, "connection-type", "public", "The connection type: public or private-endpoint. Does not configure networking.")
 	command.Flags().StringVar(&address, "endpoint", "", "Select a host:port reported by the private networking APIs. Requires --connection-type private-endpoint and private endpoint read permissions; TLS certificate verification remains enabled.")
+	command.Flags().String(flag.PasswordFile, "", "Read the SQL password from a protected regular file (up to 1 MiB); removes one trailing LF or CRLF. Must differ from SQL stdin. Mutually exclusive with --password.")
+	command.MarkFlagsMutuallyExclusive(flag.Password, flag.PasswordFile)
 	return command
 }
 
@@ -231,7 +244,7 @@ func annotateShellTLSError(connectionType api.EndpointConnectionType, host strin
 }
 
 func shellIsInteractive(command *cobra.Command) bool {
-	for _, name := range []string{flag.ClusterID, flag.User, flag.Password} {
+	for _, name := range []string{flag.ClusterID, flag.User, flag.Password, flag.PasswordFile} {
 		if command.Flags().Changed(name) {
 			return false
 		}

@@ -15,8 +15,8 @@ ticloud essential-v2 shell [flags]
 ```
   $ ticloud essential-v2 shell
   $ ticloud essential-v2 shell -c <instance-id>
-  $ ticloud essential-v2 shell -c <instance-id> --password <password>
-  $ ticloud essential-v2 shell -c <instance-id> -u <user-name> --password <password>
+  $ ticloud essential-v2 shell -c <instance-id> --password-file /path/to/password-file
+  $ ticloud essential-v2 shell -c <instance-id> -u <user-name> --password-file /path/to/password-file
   $ ticloud essential-v2 shell --connection-type private-endpoint
   $ ticloud essential-v2 shell -c <instance-id> --connection-type private-endpoint
   $ ticloud essential-v2 shell -c <instance-id> --connection-type private-endpoint --endpoint <host>:4000
@@ -29,7 +29,8 @@ ticloud essential-v2 shell [flags]
       --connection-type string   The connection type: public or private-endpoint. Does not configure networking. (default "public")
       --endpoint string          Select a host:port reported by the private networking APIs. Requires --connection-type private-endpoint and private endpoint read permissions; TLS certificate verification remains enabled.
   -h, --help                     help for shell
-      --password string          The password of the SQL user. Command-line values can be exposed in process arguments and shell history; omit this flag to enter the password through a hidden prompt.
+      --password string          The password of the SQL user. Command-line values can be exposed in process arguments and shell history; use --password-file for automation or omit both flags for a hidden prompt.
+      --password-file string     Read the SQL password from a protected regular file (up to 1 MiB); removes one trailing LF or CRLF. Must differ from SQL stdin. Mutually exclusive with --password.
   -u, --user string              The SQL user name. The default is root.
 ```
 

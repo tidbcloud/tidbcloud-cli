@@ -20,20 +20,21 @@ ticloud serverless shell [flags]
   Connect to a TiDB Cloud Serverless cluster with default user in non-interactive mode:
   $ ticloud serverless shell -c <cluster-id>
 
-  Connect to a serverless cluster with default user and password in non-interactive mode:
-  $ ticloud serverless shell -c <cluster-id> --password <password>
+  Connect to a serverless cluster with default user and a protected password file:
+  $ ticloud serverless shell -c <cluster-id> --password-file /path/to/password-file
 
-  Connect to a serverless cluster with specific user and password in non-interactive mode:
-  $ ticloud serverless shell -c <cluster-id> -u <user-name> --password <password>
+  Connect to a serverless cluster with specific user and a protected password file:
+  $ ticloud serverless shell -c <cluster-id> -u <user-name> --password-file /path/to/password-file
 ```
 
 ### Options
 
 ```
-  -c, --cluster-id string   The ID of the cluster.
-  -h, --help                help for shell
-      --password string     The password of the user. Command-line values can be exposed in process arguments and shell history; omit this flag to enter the password through a hidden prompt.
-  -u, --user string         A specific user for login if not using the default user.
+  -c, --cluster-id string      The ID of the cluster.
+  -h, --help                   help for shell
+      --password string        The password of the user. Command-line values can be exposed in process arguments and shell history; use --password-file for automation or omit both flags for a hidden prompt.
+      --password-file string   Read the SQL password from a protected regular file (up to 1 MiB); removes one trailing LF or CRLF. Must differ from SQL stdin. Mutually exclusive with --password.
+  -u, --user string            A specific user for login if not using the default user.
 ```
 
 ### Options inherited from parent commands

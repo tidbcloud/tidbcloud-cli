@@ -65,7 +65,7 @@ func TestShellPublicDNSRecoverySQL(t *testing.T) {
 
 	for _, plan := range []planSpec{premiumPlan, essentialV2Plan} {
 		for _, auth := range []string{"bearer", "digest"} {
-			for _, mode := range []string{"valid", "wrong CA", "wrong hostname"} {
+			for _, mode := range []string{"valid", "wrong CA", "wrong hostname", "password file", "private password file"} {
 				t.Run(plan.commandName+"/"+auth+"/"+mode, func(t *testing.T) {
 					endpoint := publicDNSFailureEndpoint(t)
 					endpoint.SetHost(host)
@@ -103,6 +103,10 @@ func TestShellPublicDNSRecoverySQL(t *testing.T) {
 						switch r.URL.Path {
 						case "/v1beta2/tidbs/tidb-1":
 							_ = json.NewEncoder(w).Encode(instance)
+						case "/v1beta2/tidbs/tidb-1/privateEndpointConnections":
+							_ = json.NewEncoder(w).Encode(api.Nextgenv1beta2ListPrivateEndpointConnectionsResponse{
+								PrivateEndpointConnections: []api.Nextgenv1beta2PrivateEndpointConnection{activePrivateConnection(host, port)},
+							})
 						case "/v1beta2/tidbs/tidb-1/publicConnectionSetting":
 							settingCalls.Add(1)
 							_, _ = fmt.Fprint(w, `{"enabled":true}`)
@@ -156,10 +160,26 @@ func TestShellPublicDNSRecoverySQL(t *testing.T) {
 					h.IOStreams.CanPrompt = true
 					cmd := shellCmd(h, plan)
 					cmd.SilenceErrors, cmd.SilenceUsage = true, true
-					cmd.SetArgs([]string{"-c", "tidb-1", "-u", user, "--password", password})
+					args := []string{"-c", "tidb-1", "-u", user}
+					if strings.Contains(mode, "password file") {
+						path := filepath.Join(t.TempDir(), "password")
+						require.NoError(t, os.WriteFile(path, []byte(password+"\r\n"), 0600))
+						args = append(args, "--password-file", path)
+						h.IOStreams.CanPrompt = false
+						if mode == "private password file" {
+							args = append(args, "--connection-type", "private-endpoint", "--endpoint", address)
+						}
+					} else {
+						args = append(args, "--password", password)
+					}
+					cmd.SetArgs(args)
 					err = cmd.Execute()
-					require.EqualValues(t, 1, settingCalls.Load())
-					require.Equal(t, 1, bytes.Count(h.IOStreams.Err.(*bytes.Buffer).Bytes(), []byte("Warning:")))
+					wantWarnings := 1
+					if mode == "private password file" {
+						wantWarnings = 0
+					}
+					require.EqualValues(t, wantWarnings, settingCalls.Load())
+					require.Equal(t, wantWarnings, bytes.Count(h.IOStreams.Err.(*bytes.Buffer).Bytes(), []byte("Warning:")))
 					switch mode {
 					case "wrong CA":
 						var target x509.UnknownAuthorityError
@@ -172,6 +192,10 @@ func TestShellPublicDNSRecoverySQL(t *testing.T) {
 						data, readErr := os.ReadFile(output.Name())
 						require.NoError(t, readErr)
 						require.Contains(t, string(data), "dns-recovery-ok")
+						if password != "" {
+							require.NotContains(t, string(data), password)
+							require.NotContains(t, h.IOStreams.Out.(*bytes.Buffer).String()+h.IOStreams.Err.(*bytes.Buffer).String(), password)
+						}
 						require.Contains(t, string(data), user+"@")
 						require.Regexp(t, `TLS_AES_|ECDHE-`, string(data))
 					}

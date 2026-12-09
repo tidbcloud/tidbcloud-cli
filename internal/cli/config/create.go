@@ -55,6 +55,7 @@ func (c CreateOpts) NonInteractiveFlags() []string {
 }
 
 func CreateCmd(h *internal.Helper) *cobra.Command {
+	var privateKeyStdin bool
 	opts := CreateOpts{
 		interactive: true,
 	}
@@ -71,10 +72,20 @@ func CreateCmd(h *internal.Helper) *cobra.Command {
   To configure a new user profile in non-interactive mode:
   $ %[1]s config create --profile-name <profile-name>
 
-  To configure a new user profile in non-interactive mode with api keys:
-  $ %[1]s config create --profile-name <profile-name> --public-key <public-key> --private-key <private-key>`, config.CliName),
+  To configure a new user profile in non-interactive mode with API keys read from a protected private key file:
+  $ %[1]s config create --profile-name <profile-name> --public-key <public-key> --private-key-stdin < /path/to/private-key-file`, config.CliName),
 		PreRunE: func(cmd *cobra.Command, args []string) error {
 			flags := opts.NonInteractiveFlags()
+			if privateKeyStdin {
+				profile, err := cmd.Flags().GetString(flag.ProfileName)
+				if err != nil {
+					return err
+				}
+				if profile == "" {
+					return fmt.Errorf("required flag(s) %q not set", flag.ProfileName)
+				}
+				opts.interactive = false
+			}
 			for _, fn := range flags {
 				f := cmd.Flags().Lookup(fn)
 				if f != nil && f.Changed {
@@ -144,6 +155,15 @@ func CreateCmd(h *internal.Helper) *cobra.Command {
 					return errors.Trace(err)
 				}
 				privateKey = priKey
+				if privateKeyStdin {
+					privateKey, err = util.ReadSecretStdin(cmd.InOrStdin())
+					if err != nil {
+						return err
+					}
+					if privateKey == "" {
+						return fmt.Errorf("private key from stdin must not be empty")
+					}
+				}
 			}
 
 			if strings.Contains(profileName, `.`) {
@@ -182,7 +202,9 @@ func CreateCmd(h *internal.Helper) *cobra.Command {
 
 	createCmd.Flags().String(flag.ProfileName, "", "The name of the profile, must not contain periods.")
 	createCmd.Flags().String(flag.PublicKey, "", "The public key of the TiDB Cloud API. (optional)")
-	createCmd.Flags().String(flag.PrivateKey, "", "The private key of the TiDB Cloud API. (optional)")
+	createCmd.Flags().String(flag.PrivateKey, "", "The private key of the TiDB Cloud API. (optional) Command-line values can be exposed in process arguments and shell history; prefer --private-key-stdin or hidden interactive input.")
+	createCmd.Flags().BoolVar(&privateKeyStdin, flag.PrivateKeyStdin, false, "Read the API private key from stdin (pipe or file, up to 1 MiB); removes one trailing LF or CRLF. Requires --profile-name. Mutually exclusive with --private-key.")
+	createCmd.MarkFlagsMutuallyExclusive(flag.PrivateKey, flag.PrivateKeyStdin)
 	return createCmd
 }
 
