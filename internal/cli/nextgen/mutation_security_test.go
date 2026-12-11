@@ -86,7 +86,7 @@ func TestDeleteSanitizesTargetWithoutTerminal(t *testing.T) {
 			command := deleteCmd(helperWithNextGenClient(client), plan)
 			command.SilenceErrors, command.SilenceUsage = true, true
 			command.SetArgs([]string{"-c", "tidb-1"})
-			require.EqualError(t, command.Execute(), "the terminal doesn't support prompts; verify instance \"test-instance\" (ID: tidb-1, region: aws-us-west-2) and use --force to delete it")
+			require.EqualError(t, command.Execute(), "the terminal doesn't support prompts; verify instance \"test-instance\" (ID: tidb-1, region: aws-us-west-2) and use --confirm-name with its exact name to delete it")
 		})
 	}
 }
@@ -121,10 +121,10 @@ func TestDeleteConfirmationSanitizesTargetAndPreservesGuards(t *testing.T) {
 					}
 					h := helperWithNextGenClient(client)
 					h.IOStreams.CanPrompt = !scenario.force
-					command := deleteCmdWithConfirm(h, plan, func(target string) error {
+					command := deleteCmdWithConfirm(h, plan, func(target string) (string, error) {
 						confirmations++
 						require.Equal(t, `"test-instance" (ID: tidb-1, region: aws-us-west-2)`, target)
-						return scenario.err
+						return "test-instance", scenario.err
 					})
 					command.SilenceErrors, command.SilenceUsage = true, true
 					args := []string{"-c", "tidb-1"}

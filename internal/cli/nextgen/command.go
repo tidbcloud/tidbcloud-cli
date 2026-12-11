@@ -79,6 +79,7 @@ func cmd(h *internal.Helper, plan planSpec) *cobra.Command {
   $ %[1]s %[2]s --update -c <instance-id> --max-rcu <max-rcu>
   $ %[1]s %[2]s --update -c <instance-id> --baseline-rcu <baseline-rcu>
   $ %[1]s %[2]s --delete -c <instance-id>
+  $ %[1]s %[2]s --delete -c <instance-id> --confirm-name <instance-name>
   $ %[1]s %[2]s public-endpoint enable -c <instance-id>
   $ %[1]s %[2]s public-endpoint disable -c <instance-id>
   $ %[1]s %[2]s password -c <instance-id>`, config.CliName, plan.commandName),

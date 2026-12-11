@@ -31,13 +31,20 @@ func deleteCmd(h *internal.Helper, plan planSpec) *cobra.Command {
 	return deleteCmdWithConfirm(h, plan, confirmDeleteInstance)
 }
 
-func deleteCmdWithConfirm(h *internal.Helper, plan planSpec, confirm func(string) error) *cobra.Command {
+func deleteCmdWithConfirm(h *internal.Helper, plan planSpec, confirm func(string) (string, error)) *cobra.Command {
 	var force bool
+	var confirmName string
 	command := &cobra.Command{
 		Use:   "delete",
 		Short: fmt.Sprintf("Delete a %s instance", plan.displayName),
-		Args:  cobra.NoArgs,
+		Long: fmt.Sprintf("Permanently delete a %s instance. Enter its exact, case-sensitive name to confirm, "+
+			"or supply --confirm-name for non-interactive deletion. The name must match the instance fetched by ID.", plan.displayName),
+		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
+			hasConfirmName := cmd.Flags().Changed("confirm-name")
+			if hasConfirmName && confirmName == "" {
+				return fmt.Errorf("--confirm-name must not be empty")
+			}
 			id, err := cmd.Flags().GetString(flag.ClusterID)
 			if err != nil {
 				return err
@@ -54,14 +61,22 @@ func deleteCmdWithConfirm(h *internal.Helper, plan planSpec, confirm func(string
 				return err
 			}
 
-			if !force {
+			name := instance.GetDisplayName()
+			if (hasConfirmName || !force) && name == "" {
+				return fmt.Errorf("the API returned an empty instance name; cannot confirm deletion")
+			}
+			if !hasConfirmName && !force {
 				target := util.SanitizeTerminalText(fmt.Sprintf("%q (ID: %s, region: %s)", instance.GetDisplayName(), id, instance.GetRegionId()))
 				if !h.IOStreams.CanPrompt {
-					return fmt.Errorf("the terminal doesn't support prompts; verify instance %s and use --%s to delete it", target, flag.Force)
+					return fmt.Errorf("the terminal doesn't support prompts; verify instance %s and use --confirm-name with its exact name to delete it", target)
 				}
-				if err := confirm(target); err != nil {
+				confirmName, err = confirm(target)
+				if err != nil {
 					return err
 				}
+			}
+			if (hasConfirmName || !force) && confirmName != name {
+				return fmt.Errorf("confirmation name does not match the instance name; skipping instance deletion")
 			}
 
 			if _, err := client.DeleteTiDB(cmd.Context(), id); err != nil {
@@ -72,22 +87,20 @@ func deleteCmdWithConfirm(h *internal.Helper, plan planSpec, confirm func(string
 		},
 	}
 	command.Flags().StringP(flag.ClusterID, flag.ClusterIDShort, "", "The ID of the instance to delete.")
-	command.Flags().BoolVar(&force, flag.Force, false, "Delete the instance without confirmation.")
+	command.Flags().StringVar(&confirmName, "confirm-name", "", "The exact, case-sensitive instance name. Validated against the specified ID, even with --force; skips the interactive prompt.")
+	command.Flags().BoolVar(&force, flag.Force, false, "Skip interactive name confirmation. An explicitly supplied --confirm-name is still validated.")
 	_ = command.MarkFlagRequired(flag.ClusterID)
 	return command
 }
 
-func confirmDeleteInstance(target string) error {
+func confirmDeleteInstance(target string) (string, error) {
 	var answer string
-	prompt := &survey.Input{Message: fmt.Sprintf("Permanently delete instance %s? Type %s to confirm:", target, color.HiBlueString("yes"))}
+	prompt := &survey.Input{Message: fmt.Sprintf("Permanently delete instance %s? Type the instance name to confirm:", target)}
 	if err := survey.AskOne(prompt, &answer); err != nil {
 		if err == terminal.InterruptErr {
-			return util.InterruptError
+			return "", util.InterruptError
 		}
-		return err
+		return "", err
 	}
-	if answer != "yes" {
-		return fmt.Errorf("incorrect confirmation string; skipping instance deletion")
-	}
-	return nil
+	return answer, nil
 }

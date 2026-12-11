@@ -39,8 +39,9 @@ Action-specific flags:
 
 --delete
 
-      -c, --cluster-id string   The ID of the instance to delete.
-          --force               Delete the instance without confirmation.
+      -c, --cluster-id string     The ID of the instance to delete.
+          --confirm-name string   The exact, case-sensitive instance name. Validated against the specified ID, even with --force; skips the interactive prompt.
+          --force                 Skip interactive name confirmation. An explicitly supplied --confirm-name is still validated.
 
 ```
 ticloud premium [flags]
@@ -57,6 +58,7 @@ ticloud premium [flags]
   $ ticloud premium --update -c <instance-id> --max-rcu <max-rcu>
   $ ticloud premium --update -c <instance-id> --baseline-rcu <baseline-rcu>
   $ ticloud premium --delete -c <instance-id>
+  $ ticloud premium --delete -c <instance-id> --confirm-name <instance-name>
   $ ticloud premium public-endpoint enable -c <instance-id>
   $ ticloud premium public-endpoint disable -c <instance-id>
   $ ticloud premium password -c <instance-id>
