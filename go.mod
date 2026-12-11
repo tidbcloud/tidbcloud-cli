@@ -16,7 +16,7 @@ require (
 	github.com/fatih/color v1.17.0
 	github.com/go-resty/resty/v2 v2.11.0
 	github.com/go-sql-driver/mysql v1.8.1
-	github.com/google/go-github/v49 v49.0.0
+	github.com/gohxs/readline v0.0.0-20171011095936-a780388e6e7c
 	github.com/hashicorp/go-version v1.6.0
 	github.com/icholy/digest v0.1.22
 	github.com/juju/errors v1.0.0
@@ -39,7 +39,6 @@ require (
 	github.com/zalando/go-keyring v0.2.3
 	go.einride.tech/aip v0.67.1
 	go.uber.org/zap v1.27.0
-	golang.org/x/oauth2 v0.27.0
 	golang.org/x/sys v0.38.0
 	gopkg.in/yaml.v3 v3.0.1
 )
@@ -63,7 +62,6 @@ require (
 	github.com/aymanbagabas/go-osc52/v2 v2.0.1 // indirect
 	github.com/aymerick/douceur v0.2.0 // indirect
 	github.com/charmbracelet/harmonica v0.2.0 // indirect
-	github.com/chzyer/test v1.0.0 // indirect
 	github.com/containerd/console v1.0.4-0.20230313162750-1ae8d489ac81 // indirect
 	github.com/cpuguy83/go-md2man/v2 v2.0.3 // indirect
 	github.com/danieljoos/wincred v1.2.1 // indirect
@@ -71,8 +69,6 @@ require (
 	github.com/dlclark/regexp2 v1.11.0 // indirect
 	github.com/fsnotify/fsnotify v1.7.0 // indirect
 	github.com/godbus/dbus/v5 v5.1.0 // indirect
-	github.com/gohxs/readline v0.0.0-20171011095936-a780388e6e7c // indirect
-	github.com/google/go-querystring v1.1.0 // indirect
 	github.com/gorilla/css v1.0.1 // indirect
 	github.com/hashicorp/hcl v1.0.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
@@ -114,6 +110,7 @@ require (
 	golang.org/x/crypto v0.45.0 // indirect
 	golang.org/x/exp v0.0.0-20240604190554-fc45aab8b7f8 // indirect
 	golang.org/x/net v0.47.0 // indirect
+	golang.org/x/oauth2 v0.27.0 // indirect
 	golang.org/x/sync v0.18.0 // indirect
 	golang.org/x/telemetry v0.0.0-20251008203120-078029d740a8 // indirect
 	golang.org/x/term v0.37.0 // indirect
@@ -124,3 +121,5 @@ require (
 )
 
 replace github.com/tidbcloud/tidbcloud-cli/pkg => ./pkg
+
+replace github.com/gohxs/readline => ./third_party/readline

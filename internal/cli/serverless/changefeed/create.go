@@ -20,6 +20,8 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
+
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/fatih/color"
 	"github.com/juju/errors"
@@ -297,7 +299,7 @@ func CreateCmd(h *internal.Helper) *cobra.Command {
 			if err != nil {
 				return errors.Trace(err)
 			}
-			_, err = fmt.Fprintln(h.IOStreams.Out, color.GreenString("changefeed %s created", *resp.ChangefeedId))
+			_, err = fmt.Fprintln(h.IOStreams.Out, color.GreenString("changefeed %s created", util.SanitizeTerminalText(*resp.ChangefeedId)))
 			if err != nil {
 				return err
 			}

@@ -28,6 +28,7 @@ import (
 	"github.com/tidbcloud/tidbcloud-cli/internal/flag"
 	"github.com/tidbcloud/tidbcloud-cli/internal/output"
 	"github.com/tidbcloud/tidbcloud-cli/internal/service/cloud"
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
 	plapi "github.com/tidbcloud/tidbcloud-cli/pkg/tidbcloud/v1beta1/serverless/privatelink"
 )
 
@@ -183,8 +184,8 @@ func AttachDomainCmd(h *internal.Helper) *cobra.Command {
 				domains = append(domains, *domain.Name)
 			}
 			fmt.Fprintf(h.IOStreams.Out, "unique name %s:\n%s\n",
-				color.BlueString("%v", *resp.UniqueName),
-				color.GreenString("%v", strings.Join(domains, "\n")))
+				color.BlueString("%v", util.SanitizeTerminalText(*resp.UniqueName)),
+				color.GreenString("%v", strings.Join(sanitizedDomains(domains), "\n")))
 			return nil
 		},
 	}

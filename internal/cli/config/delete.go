@@ -16,7 +16,6 @@ package config
 
 import (
 	"fmt"
-	"os"
 	"strings"
 
 	"github.com/tidbcloud/tidbcloud-cli/internal"
@@ -29,7 +28,6 @@ import (
 	"github.com/AlecAivazis/survey/v2/terminal"
 	"github.com/fatih/color"
 	"github.com/pingcap/log"
-	"github.com/spf13/afero"
 	"go.uber.org/zap"
 
 	"github.com/juju/errors"
@@ -39,6 +37,10 @@ import (
 )
 
 func DeleteCmd(h *internal.Helper) *cobra.Command {
+	return deleteCmd(h, config.DeleteProfile)
+}
+
+func deleteCmd(h *internal.Helper, deleteProfile func(string, *toml.Tree) (bool, error)) *cobra.Command {
 	var force bool
 
 	var deleteCmd = &cobra.Command{
@@ -98,7 +100,7 @@ func DeleteCmd(h *internal.Helper) *cobra.Command {
 				log.Debug("Failed to get current profile", zap.Any("current profile", curP))
 				curPString = ""
 			}
-			if strings.EqualFold(curPString, curProfileName) {
+			if strings.ToLower(curPString) == curProfileName {
 				profiles, err := config.GetAllProfiles()
 				if err != nil {
 					return errors.Trace(err)
@@ -106,7 +108,7 @@ func DeleteCmd(h *internal.Helper) *cobra.Command {
 
 				newP := ""
 				for _, profile := range profiles {
-					if !strings.EqualFold(profile, curProfileName) {
+					if strings.ToLower(profile) != curProfileName {
 						newP = profile
 						break
 					}
@@ -122,21 +124,15 @@ func DeleteCmd(h *internal.Helper) *cobra.Command {
 				}
 			}
 
-			fs := afero.NewOsFs()
-			file, err := fs.OpenFile(viper.ConfigFileUsed(), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0600)
+			unsupported, err := deleteProfile(args[0], t)
 			if err != nil {
-				return errors.Trace(err)
+				return err
+			}
+			if unsupported {
+				fmt.Fprintln(h.IOStreams.Err, "Warning: Keyring is not supported; stored credentials could not be removed. Remove them manually if this profile previously used Keyring.")
 			}
 
-			defer file.Close()
-
-			s := t.String()
-			_, err = file.WriteString(s)
-			if err != nil {
-				return errors.Trace(err)
-			}
-
-			fmt.Fprintln(h.IOStreams.Out, color.GreenString("Profile %s deleted successfully", curProfileName))
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString("Profile %s deleted successfully", util.SanitizeTerminalText(curProfileName)))
 			return nil
 		},
 	}

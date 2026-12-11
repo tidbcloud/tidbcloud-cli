@@ -1,0 +1,30 @@
+--- client.go
++++ client.go
+@@ -261,26 +261,6 @@
+ // callAPI do the request.
+ func (c *APIClient) callAPI(request *http.Request) (*http.Response, error) {
+-	if c.cfg.Debug {
+-		dump, err := httputil.DumpRequestOut(request, true)
+-		if err != nil {
+-			return nil, err
+-		}
+-		log.Printf("\n%s\n", string(dump))
+-	}
+-
+-	resp, err := c.cfg.HTTPClient.Do(request)
+-	if err != nil {
+-		return resp, err
+-	}
+-
+-	if c.cfg.Debug {
+-		dump, err := httputil.DumpResponse(resp, true)
+-		if err != nil {
+-			return resp, err
+-		}
+-		log.Printf("\n%s\n", string(dump))
+-	}
+-	return resp, err
++	return c.cfg.HTTPClient.Do(request)
+ }
+ 
+ // Allow modification of underlying config for alternate implementations and testing

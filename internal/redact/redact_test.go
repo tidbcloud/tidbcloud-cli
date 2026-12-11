@@ -16,6 +16,8 @@ package redact
 
 import (
 	"bytes"
+	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -111,4 +113,145 @@ func TestJSONMasksPresignedURLValues(t *testing.T) {
 	assert.Contains(got, `"name":"a.csv"`)
 	assert.Contains(got, `"endpoint":"https://serverless.tidbapi.com"`)
 	assert.Contains(got, `"note":"a:b?c"`)
+}
+
+func TestAnyMasksURLsEmbeddedInNestedText(t *testing.T) {
+	message := "failed to fetch https://storage.example/export?X-Amz-Signature=s3-secret&X-Amz-Expires=900"
+	detail := "retry https://storage.example/export?X-Goog-Signature=gcs-secret or https://alice:password-secret@example.test/export?sig=azure-secret"
+	original := map[string]interface{}{
+		"message": message,
+		"details": []interface{}{map[string]interface{}{"note": detail, "token": "token-secret"}},
+		"count":   json.Number("1372813089454840200"),
+		"enabled": true,
+		"empty":   nil,
+		"note":    "request failed; see https://docs.example.test/help?language=en",
+	}
+	before, err := json.Marshal(original)
+	require.NoError(t, err)
+	safe := Any(original).(map[string]interface{})
+	data, err := json.Marshal(safe)
+	require.NoError(t, err)
+	for _, secret := range []string{"s3-secret", "gcs-secret", "password-secret", "azure-secret", "token-secret"} {
+		require.NotContains(t, string(data), secret)
+	}
+	require.Contains(t, safe["message"], "failed to fetch https://storage.example/export?")
+	require.Contains(t, safe["message"], "X-Amz-Expires=900")
+	require.Contains(t, safe["details"].([]interface{})[0].(map[string]interface{})["note"], "retry ")
+	for _, key := range []string{"count", "enabled", "empty", "note"} {
+		require.Equal(t, original[key], safe[key])
+	}
+	after, err := json.Marshal(original)
+	require.NoError(t, err)
+	require.Equal(t, before, after, "redaction must not mutate caller-owned data")
+}
+
+func TestAnyMasksURLsAtStartOfDiagnosticText(t *testing.T) {
+	for _, separator := range []string{" failed see ", "\nretry ", "\u00a0retry "} {
+		t.Run(separator, func(t *testing.T) {
+			prefix := "https://docs.example.test/help?language=en" + separator
+			message := prefix + "https://storage.example/export?X-Amz-Signature=signature-secret&X-Amz-Expires=900"
+			original := map[string]interface{}{
+				"details": []interface{}{map[string]interface{}{"message": message}},
+			}
+			safe := Any(original).(map[string]interface{})
+			got := safe["details"].([]interface{})[0].(map[string]interface{})["message"].(string)
+			require.NotContains(t, got, "signature-secret")
+			require.Contains(t, got, prefix)
+			require.Contains(t, got, "X-Amz-Expires=900")
+			body, err := json.Marshal(original)
+			require.NoError(t, err)
+			require.NotContains(t, JSON(body), "signature-secret")
+			require.Equal(t, message, original["details"].([]interface{})[0].(map[string]interface{})["message"])
+		})
+	}
+}
+
+func TestAnyPreservesWholeURLRedaction(t *testing.T) {
+	for _, value := range []string{
+		"https://alice:password-secret'part@example.test/export?sig=signature-secret&plain=1",
+		"//alice:password-secret@example.test/export?sig=signature-secret&plain=1",
+	} {
+		got := Any(value).(string)
+		require.NotContains(t, got, "password-secret")
+		require.NotContains(t, got, "signature-secret")
+		require.Contains(t, got, "plain=1")
+	}
+}
+
+func TestCredentialNamesMaskedAcrossJSONHeadersAndQueries(t *testing.T) {
+	for _, key := range []string{"apiKey", "API_KEY", "api-key", "secretKey", "secret_key", "credential", "credentials"} {
+		t.Run(key, func(t *testing.T) {
+			original := map[string]interface{}{"details": []interface{}{map[string]interface{}{key: "credential-secret", "name": "keep", "keyId": "public-id"}}}
+			encoded, err := json.Marshal(original)
+			require.NoError(t, err)
+			got := JSON(encoded)
+			require.NotContains(t, got, "credential-secret")
+			require.Contains(t, got, "public-id")
+			require.Contains(t, got, "keep")
+			require.Contains(t, string(encoded), "credential-secret", "input is unchanged")
+			u, err := url.Parse("https://example.test/?" + key + "=credential-secret&plain=1")
+			require.NoError(t, err)
+			require.NotContains(t, URL(u), "credential-secret")
+			require.Contains(t, URL(u), "plain=1")
+		})
+	}
+	original := http.Header{}
+	for _, key := range []string{"X-Api-Key", "X_API_KEY", "X-Secret-Token", "XSecretToken", "X-Auth-Token", "X-Access-Token", "Api-Key", "Secret-Key", "Credentials"} {
+		original.Set(key, "header-secret")
+	}
+	original.Set("X-Request-Id", "request-123")
+	original.Set("Content-Type", "application/json")
+	got := Headers(original)
+	require.NotContains(t, fmt.Sprint(got), "header-secret")
+	require.Equal(t, "request-123", got.Get("X-Request-Id"))
+	require.Equal(t, "application/json", got.Get("Content-Type"))
+	require.Equal(t, "header-secret", original.Get("X-Api-Key"))
+}
+
+func TestDebugMetadataCannotInjectTerminalControls(t *testing.T) {
+	const unsafe = "before\x1b]52;c;YXVkaXQ=\aafter"
+	req, err := http.NewRequest(http.MethodGet, "https://example.test/", nil)
+	require.NoError(t, err)
+	req.Host = unsafe
+	req.Header.Set("X-Request-Id", unsafe)
+	resp := &http.Response{Proto: "HTTP/1.1", Status: "403 " + unsafe,
+		Header: req.Header.Clone(), Body: http.NoBody}
+	for _, dump := range []string{DumpRequest(req), DumpResponse(resp)} {
+		require.NotContains(t, dump, "\x1b")
+		require.NotContains(t, dump, "YXVkaXQ=")
+		require.Contains(t, dump, "beforeafter")
+		require.Contains(t, dump, "X-Request-Id:")
+	}
+	require.Equal(t, unsafe, req.Host)
+	require.Equal(t, unsafe, req.Header.Get("X-Request-Id"))
+	require.Equal(t, unsafe, resp.Header.Get("X-Request-Id"))
+}
+
+func TestOmittedBodyMetadataSanitizesContentType(t *testing.T) {
+	const contentType = "application/octet-stream\u009b2J"
+	resp := &http.Response{Proto: "HTTP/1.1", Status: "200 OK",
+		Header: http.Header{"Content-Type": {contentType}},
+		Body:   io.NopCloser(strings.NewReader("DOWNLOAD_PAYLOAD")), ContentLength: 16}
+	defer resp.Body.Close()
+	dump := DumpResponse(resp)
+	require.NotContains(t, dump, "\u009b")
+	require.NotContains(t, dump, "DOWNLOAD_PAYLOAD")
+	require.Contains(t, dump, "body omitted")
+	require.Equal(t, contentType, resp.Header.Get("Content-Type"))
+	data, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.Equal(t, "DOWNLOAD_PAYLOAD", string(data))
+}
+
+func TestDiagnosticURLApostrophesDoNotExposeSignatures(t *testing.T) {
+	for _, message := range []string{
+		"failed to fetch https://storage.example/it's.csv?X-Amz-Signature=SIGNATURE_SECRET&plain=1",
+		"failed to fetch 'https://storage.example/file?X-Amz-Signature=SIGNATURE_SECRET&plain=1'",
+		"failed to fetch https://storage.example/file?name=O'Reilly&X-Amz-Signature=SIGNATURE_SECRET",
+	} {
+		got := JSON([]byte(fmt.Sprintf(`{"message":%q}`, message)))
+		require.NotContains(t, got, "SIGNATURE_SECRET")
+		require.Contains(t, got, "storage.example")
+		require.NotContains(t, Text(message), "SIGNATURE_SECRET")
+	}
 }

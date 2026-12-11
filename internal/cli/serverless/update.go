@@ -221,7 +221,7 @@ func UpdateCmd(h *internal.Helper) *cobra.Command {
 			if err != nil {
 				return errors.Trace(err)
 			}
-			fmt.Fprintln(h.IOStreams.Out, color.GreenString(fmt.Sprintf("Cluster %s updated", clusterID)))
+			fmt.Fprintln(h.IOStreams.Out, color.GreenString(fmt.Sprintf("Cluster %s updated", util.SanitizeTerminalText(clusterID))))
 			return nil
 		},
 	}

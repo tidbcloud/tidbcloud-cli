@@ -131,7 +131,7 @@ func DetachDomainCmd(h *internal.Helper) *cobra.Command {
 			for _, domain := range resp.Domains {
 				domains = append(domains, *domain.Name)
 			}
-			fmt.Fprintf(h.IOStreams.Out, "Successfully detached domains:\n%s\n", color.GreenString("%v", strings.Join(domains, "\n")))
+			fmt.Fprintf(h.IOStreams.Out, "Successfully detached domains:\n%s\n", color.GreenString("%v", strings.Join(sanitizedDomains(domains), "\n")))
 			return nil
 		},
 	}

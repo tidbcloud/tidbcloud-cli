@@ -1,0 +1,138 @@
+name: Sign release
+
+on:
+  workflow_run:
+    workflows: [Release]
+    types: [completed]
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful Release workflow run to sign
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: signed-release-publish
+  cancel-in-progress: false
+
+jobs:
+  prepare:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        !contains(github.event.workflow_run.head_branch, 'nightly')))
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.source.outputs.tag }}
+      commit: ${{ steps.source.outputs.commit }}
+      run_id: ${{ steps.source.outputs.run_id }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Validate build provenance and candidate trust store
+        id: source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ github.event.workflow_run.id || inputs.run_id }}
+        run: python3 scripts/prepare-signed-release.py
+
+  sign-and-publish:
+    name: Sign ${{ needs.prepare.outputs.tag }} at ${{ needs.prepare.outputs.commit }}
+    needs: prepare
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: release-signing
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+          cache: false
+      - name: Revalidate exact build inputs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_RUN_ID: ${{ needs.prepare.outputs.run_id }}
+        run: python3 scripts/prepare-signed-release.py
+      - name: Build trusted signing tool before exposing the key
+        run: go build -o "$RUNNER_TEMP/release-sign" ./cmd/release-sign
+      - name: Sign release manifest
+        env:
+          RELEASE_SIGNING_PRIVATE_KEY: ${{ secrets.RELEASE_SIGNING_PRIVATE_KEY }}
+          KEY_ID: ${{ vars.RELEASE_SIGNING_KEY_ID }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: >-
+          "$RUNNER_TEMP/release-sign" --dir unsigned-release
+          --version "$TAG" --commit "$COMMIT" --key-id "$KEY_ID"
+      - name: Verify signed bytes and publish draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+          KEY_ID: ${{ vars.RELEASE_SIGNING_KEY_ID }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          COMMIT: ${{ needs.prepare.outputs.commit }}
+        run: |
+          "$RUNNER_TEMP/release-sign" --verify --dir unsigned-release --version "$TAG" --commit "$COMMIT" --key-id "$KEY_ID"
+          python3 scripts/validate-legacy-checksums.py unsigned-release
+          python3 - <<'PY'
+          import json, os, subprocess
+          from pathlib import Path
+          tag, repo = os.environ['TAG'], os.environ['GITHUB_REPOSITORY']
+          info = json.loads(subprocess.check_output(['gh', 'release', 'view', tag, '--repo', repo, '--json', 'isDraft']))
+          if not info['isDraft']:
+              raise SystemExit('Refusing to replace an already published release')
+          directory = Path('unsigned-release')
+          manifest = json.loads((directory / 'release-manifest.json').read_text())
+          files = [str(directory / item['name']) for item in manifest['assets']]
+          files += [str(directory / 'checksums.txt')]
+          files += [str(directory / name) for name in ['release-manifest.json', 'release-manifest.sig']]
+          subprocess.run(['gh', 'release', 'upload', tag, '--repo', repo, '--clobber', *files], check=True)
+          subprocess.run(['gh', 'release', 'edit', tag, '--repo', repo, '--draft=false'], check=True)
+          PY
+
+  create-pr:
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: ubuntu-latest
+    needs: ["prepare", "sign-and-publish"]
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+
+      - name: Set up Go
+        uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: './go.mod'
+
+      - name: generate manifest
+        env:
+          RELEASE_TAG: ${{ needs.prepare.outputs.tag }}
+        run: |
+          go run cmd/manifest/update_latest_version.go
+
+      - name: Create Pull Request
+        uses: peter-evans/create-pull-request@v6
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          base: main
+          commit-message: "update latest version"
+          title: "update latest version"
+          body: "Update latest-version file and version in install.sh"
+          branch: "update-latest-version-${{ needs.prepare.outputs.tag }}"

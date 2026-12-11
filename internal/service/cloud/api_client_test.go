@@ -16,6 +16,7 @@ package cloud
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -24,12 +25,17 @@ import (
 
 	"github.com/icholy/digest"
 	"github.com/stretchr/testify/require"
+	"github.com/tidbcloud/tidbcloud-cli/internal/redact"
 )
 
-type roundTripFunc func(*http.Request) (*http.Response, error)
+type trackingReadCloser struct {
+	io.Reader
+	closed bool
+}
 
-func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) {
-	return f(r)
+func (r *trackingReadCloser) Close() error {
+	r.closed = true
+	return nil
 }
 
 func redirectTestClient(t *testing.T, auth string, inner http.RoundTripper) *http.Client {
@@ -55,6 +61,43 @@ func testHTTPResponse(r *http.Request, status int, header http.Header) *http.Res
 		Body:       http.NoBody,
 		Request:    r,
 	}
+}
+
+func TestDebugTransportUsesSharedRedaction(t *testing.T) {
+	t.Setenv("TICLOUD_DEBUG", "true")
+	transport, ok := NewDebugTransport(http.DefaultTransport).(*redact.DebugTransport)
+	require.True(t, ok)
+	require.True(t, transport.Debug)
+	const body = `{"rootPassword":"super-secret"}`
+	request, err := http.NewRequest(http.MethodPost, "https://example.com/v1beta2/tidbs/123:resetRootPassword", strings.NewReader(body))
+	require.NoError(t, err)
+	request.Header.Set("Content-Type", "application/json")
+	request.Header.Set("Authorization", "Bearer secret")
+	dump := redact.DumpRequest(request)
+	require.NotContains(t, dump, "super-secret")
+	require.NotContains(t, dump, "Bearer secret")
+	require.Equal(t, "Bearer secret", request.Header.Get("Authorization"))
+	payload, err := io.ReadAll(request.Body)
+	require.NoError(t, err)
+	require.JSONEq(t, body, string(payload))
+}
+
+func TestParseNextGenErrorOmitsHTMLResponseBody(t *testing.T) {
+	request, err := http.NewRequest(http.MethodGet, "https://example.com/v1beta2/regions", nil)
+	require.NoError(t, err)
+	body := "<!doctype html><html><body>sensitive-noise</body></html>"
+	responseBody := &trackingReadCloser{Reader: strings.NewReader(body)}
+	response := &http.Response{
+		Header:  http.Header{"Content-Type": []string{"text/html; charset=utf-8"}},
+		Body:    responseBody,
+		Request: request,
+	}
+
+	parsed := parseNextGenError(fmt.Errorf("undefined response type"), response)
+	require.Contains(t, parsed.Error(), "[GET /v1beta2/regions]")
+	require.Contains(t, parsed.Error(), "body omitted")
+	require.NotContains(t, parsed.Error(), "sensitive-noise")
+	require.True(t, responseBody.closed)
 }
 
 func TestAPIRedirectRejectsOtherOrigins(t *testing.T) {
@@ -142,21 +185,85 @@ func TestAPIRedirectLimit(t *testing.T) {
 	require.Equal(t, 10, requests)
 }
 
-func TestAPIErrorBodyRedacted(t *testing.T) {
-	for _, body := range []string{
-		`{"password":"body-secret","message":"invalid request","nested":{"access_token":"token-secret"},"url":"https://example.com?X-Amz-Signature=url-secret"}`,
-		"unstructured body-secret",
+func TestAPIErrorOmitsResponseDetails(t *testing.T) {
+	for name, body := range map[string]string{
+		"sensitive fields": `{"password":"body-secret","nested":{"access_token":"token-secret"}}`,
+		"free text":        `{"message":"invalid rootPassword: body-secret"}`,
+		"nested free text": `{"details":[{"reason":"privateKey: body-secret"}]}`,
+		"signed URL":       `{"url":"https://example.com?X-Amz-Signature=url-secret"}`,
+		"HTML":             "<html>body-secret</html>",
+		"invalid JSON":     `{"privateKey":"body-secret`,
 	} {
-		resp := &http.Response{
-			Status: "400 Bad Request",
-			Header: http.Header{"X-Debug-Trace-Id": []string{"trace-123"}},
-			Body:   io.NopCloser(strings.NewReader(body)),
+		for _, status := range []int{http.StatusBadRequest, http.StatusOK} {
+			t.Run(name+"/"+strconv.Itoa(status), func(t *testing.T) {
+				request, err := http.NewRequest(http.MethodPost, "https://api.example/v1beta1/projects?token=query-secret", nil)
+				require.NoError(t, err)
+				resp := &http.Response{
+					StatusCode: status,
+					Status:     strconv.Itoa(status) + " body-secret",
+					Header:     http.Header{"X-Debug-Trace-Id": []string{"trace-123"}},
+					Body:       io.NopCloser(strings.NewReader(body)),
+					Request:    request,
+				}
+				err = parseError(errors.New("SDK may duplicate body-secret"), resp)
+				require.EqualError(t, err, "[POST /v1beta1/projects]["+strconv.Itoa(status)+" "+http.StatusText(status)+"][trace-123]")
+			})
 		}
-		err := parseError(errors.New("SDK may duplicate body-secret"), resp)
-		for _, secret := range []string{"body-secret", "token-secret", "url-secret"} {
-			require.NotContains(t, err.Error(), secret)
-		}
-		require.Contains(t, err.Error(), "400 Bad Request")
-		require.Contains(t, err.Error(), "trace-123")
 	}
+}
+
+type apiErrorTestBody struct {
+	remaining int
+	read      int
+	closed    bool
+	readError error
+}
+
+func (b *apiErrorTestBody) Read(p []byte) (int, error) {
+	if b.readError != nil {
+		return 0, b.readError
+	}
+	n := min(len(p), b.remaining)
+	b.remaining -= n
+	b.read += n
+	if n == 0 {
+		return 0, io.EOF
+	}
+	clear(p[:n])
+	return n, nil
+}
+
+func (b *apiErrorTestBody) Close() error {
+	b.closed = true
+	return nil
+}
+
+func TestAPIErrorDoesNotReadResponseBody(t *testing.T) {
+	for name, body := range map[string]*apiErrorTestBody{
+		"large body": {remaining: 1 << 20},
+		"read error": {readError: errors.New("read failure with body-secret")},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := parseError(errors.New("SDK may duplicate body-secret"), &http.Response{
+				StatusCode: http.StatusBadRequest,
+				Body:       body,
+			})
+			require.EqualError(t, err, "[<method> <path>][400 Bad Request][<request_id>]")
+			require.Zero(t, body.read, "error formatting must not consume the response body")
+			require.True(t, body.closed)
+		})
+	}
+}
+
+func TestAPIErrorWithoutBody(t *testing.T) {
+	err := parseError(errors.New("SDK body-secret"), &http.Response{StatusCode: http.StatusBadRequest})
+	require.EqualError(t, err, "[<method> <path>][400 Bad Request][<request_id>]")
+
+	body := &apiErrorTestBody{remaining: 1 << 20}
+	require.NoError(t, parseError(nil, &http.Response{Body: body}))
+	require.Zero(t, body.read)
+	require.True(t, body.closed)
+
+	require.NoError(t, parseError(nil, nil))
+	require.ErrorIs(t, parseError(io.ErrUnexpectedEOF, nil), io.ErrUnexpectedEOF)
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/tidbcloud/tidbcloud-cli/internal/config"
 	"github.com/tidbcloud/tidbcloud-cli/internal/prop"
 	"github.com/tidbcloud/tidbcloud-cli/internal/redact"
+	"github.com/tidbcloud/tidbcloud-cli/internal/terminal"
 	"github.com/tidbcloud/tidbcloud-cli/internal/version"
 	"github.com/tidbcloud/tidbcloud-cli/pkg/tidbcloud/v1beta1/iam"
 	"github.com/tidbcloud/tidbcloud-cli/pkg/tidbcloud/v1beta1/serverless/auditlog"
@@ -839,10 +840,14 @@ func checkAPIRedirect(req *http.Request, via []*http.Request) error {
 }
 
 func NewDigestTransport(publicKey, privateKey string) http.RoundTripper {
+	return NewTransportWithDigest(NewDebugTransport(http.DefaultTransport), publicKey, privateKey)
+}
+
+func NewTransportWithDigest(inner http.RoundTripper, publicKey, privateKey string) http.RoundTripper {
 	return &digest.Transport{
 		Username:  publicKey,
 		Password:  privateKey,
-		Transport: NewDebugTransport(http.DefaultTransport),
+		Transport: inner,
 	}
 }
 
@@ -876,6 +881,36 @@ func NewDebugTransport(inner http.RoundTripper) http.RoundTripper {
 
 func parseError(err error, resp *http.Response) error {
 	defer func() {
+		if resp != nil && resp.Body != nil {
+			resp.Body.Close()
+		}
+	}()
+	if err == nil {
+		return nil
+	}
+	if resp == nil {
+		return err
+	}
+	// Error bodies and SDK error strings may contain credentials in arbitrary
+	// text. Report only response metadata; do not read or echo the body.
+	method, path := "<method>", "<path>"
+	if resp.Request != nil {
+		method = terminal.Sanitize(resp.Request.Method)
+		if resp.Request.URL != nil {
+			path = resp.Request.URL.EscapedPath()
+		}
+	}
+	requestID := "<request_id>"
+	if id := resp.Header.Get("X-Debug-Trace-Id"); id != "" {
+		requestID = terminal.Sanitize(id)
+	}
+	// Use the standard status text instead of a server-controlled reason phrase.
+	status := strings.TrimSpace(fmt.Sprintf("%d %s", resp.StatusCode, http.StatusText(resp.StatusCode)))
+	return fmt.Errorf("[%s %s][%s][%s]", method, path, status, requestID)
+}
+
+func parseNextGenError(err error, resp *http.Response) error {
+	defer func() {
 		if resp != nil {
 			resp.Body.Close()
 		}
@@ -890,15 +925,7 @@ func parseError(err error, resp *http.Response) error {
 	if err1 != nil {
 		return err
 	}
-	path := "<path>"
-	if resp.Request != nil {
-		path = fmt.Sprintf("[%s %s]", resp.Request.Method, resp.Request.URL.Path)
-	}
-	traceId := "<trace_id>"
-	if resp.Header.Get("X-Debug-Trace-Id") != "" {
-		traceId = resp.Header.Get("X-Debug-Trace-Id")
-	}
-	return fmt.Errorf("%s[%s][%s] %s", path, resp.Status, traceId, redact.JSON(body))
+	return newNextGenAPIError(resp, string(body), err)
 }
 
 func (d *ClientDelegate) CreateChangefeed(ctx context.Context, clusterId string, body *cdc.ChangefeedServiceCreateChangefeedBody) (*cdc.Changefeed, error) {

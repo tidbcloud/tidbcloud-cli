@@ -8,4 +8,5 @@ header:
   paths-ignore:
     - '**/mock/**'
     - 'pkg/tidbcloud/**'
+    - 'third_party/readline/**'
   comment: on-failure

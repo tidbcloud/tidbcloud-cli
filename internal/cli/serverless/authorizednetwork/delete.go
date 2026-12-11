@@ -212,7 +212,7 @@ func DeleteCmd(h *internal.Helper) *cobra.Command {
 				return errors.Trace(err)
 			}
 
-			_, err = fmt.Fprintln(h.IOStreams.Out, color.GreenString("authorized network %s-%s is deleted", startIPAddress, endIPAddress))
+			_, err = fmt.Fprintln(h.IOStreams.Out, color.GreenString("authorized network %s-%s is deleted", util.SanitizeTerminalText(startIPAddress), util.SanitizeTerminalText(endIPAddress)))
 			if err != nil {
 				return err
 			}

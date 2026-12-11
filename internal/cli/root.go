@@ -24,6 +24,7 @@ import (
 	"github.com/tidbcloud/tidbcloud-cli/internal"
 	"github.com/tidbcloud/tidbcloud-cli/internal/cli/auth"
 	configCmd "github.com/tidbcloud/tidbcloud-cli/internal/cli/config"
+	nextgenCmd "github.com/tidbcloud/tidbcloud-cli/internal/cli/nextgen"
 	"github.com/tidbcloud/tidbcloud-cli/internal/cli/project"
 	"github.com/tidbcloud/tidbcloud-cli/internal/cli/serverless"
 	"github.com/tidbcloud/tidbcloud-cli/internal/cli/upgrade"
@@ -53,10 +54,34 @@ import (
 
 var ErrMissingCredentials = errors.New("this action requires authentication")
 
+func loadCredentials(quiet bool) (publicKey, privateKey, token string, err error) {
+	publicKey, privateKey = config.GetPublicKey(), config.GetPrivateKey()
+	if publicKey != "" && privateKey != "" {
+		return publicKey, privateKey, "", nil
+	}
+
+	if err = config.ValidateToken(); err != nil {
+		logger.Debug("Failed to validate token", zap.Error(err))
+		if !quiet {
+			color.Yellow("\nTo log in using your TiDB Cloud username and password, run: \n %[1]s auth login\nTo set credentials using API keys, run: \n %[1]s config set public-key <public-key>\n %[1]s config set private-key <private-key>",
+				config.CliName)
+		}
+		return "", "", "", ErrMissingCredentials
+	}
+	token, err = config.GetAccessToken()
+	if err != nil {
+		if errors.Is(err, keyring.ErrNotFound) || errors.Is(err, store.ErrNotSupported) {
+			return "", "", "", ErrMissingCredentials
+		}
+		return "", "", "", err
+	}
+	return "", "", token, nil
+}
+
 func Execute(ctx context.Context) {
+	var jsonErrors bool
 	h := &internal.Helper{
 		Client: func() (cloud.TiDBCloudClient, error) {
-			publicKey, privateKey := config.GetPublicKey(), config.GetPrivateKey()
 			serverlessEndpoint := config.GetServerlessEndpoint()
 			if serverlessEndpoint == "" {
 				serverlessEndpoint = cloud.DefaultServerlessEndpoint
@@ -66,35 +91,29 @@ func Execute(ctx context.Context) {
 				iamEndpoint = cloud.DefaultIAMEndpoint
 			}
 
-			var delegate cloud.TiDBCloudClient
-			if publicKey != "" && privateKey != "" {
-				var err error
-				delegate, err = cloud.NewClientDelegateWithApiKey(publicKey, privateKey, serverlessEndpoint, iamEndpoint)
-				if err != nil {
-					return nil, err
-				}
-			} else {
-				err := config.ValidateToken()
-				if err != nil {
-					logger.Debug("Failed to validate token", zap.Error(err))
-					color.Yellow("\nTo log in using your TiDB Cloud username and password, run: \n %[1]s auth login\nTo set credentials using API keys, run: \n %[1]s config set public-key <public-key>\n %[1]s config set private-key <private-key>",
-						config.CliName)
-					return nil, ErrMissingCredentials
-				}
-				token, err := config.GetAccessToken()
-				if err != nil {
-					if errors.Is(err, keyring.ErrNotFound) || errors.Is(err, store.ErrNotSupported) {
-						return nil, ErrMissingCredentials
-					}
-					return nil, err
-				}
-				delegate, err = cloud.NewClientDelegateWithToken(token, serverlessEndpoint, iamEndpoint)
-				if err != nil {
-					return nil, err
-				}
+			publicKey, privateKey, token, err := loadCredentials(jsonErrors)
+			if err != nil {
+				return nil, err
 			}
-
-			return delegate, nil
+			if publicKey != "" && privateKey != "" {
+				return cloud.NewClientDelegateWithApiKey(publicKey, privateKey, serverlessEndpoint, iamEndpoint)
+			}
+			return cloud.NewClientDelegateWithToken(token, serverlessEndpoint, iamEndpoint)
+		},
+		NextGenClient: func() (cloud.NextGenClient, error) {
+			endpoint := config.GetCloudAPIEndpoint()
+			if endpoint == "" {
+				endpoint = cloud.DefaultNextGenEndpoint
+			}
+			caCertPath := config.GetCloudAPICACertPath()
+			publicKey, privateKey, token, err := loadCredentials(jsonErrors)
+			if err != nil {
+				return nil, err
+			}
+			if publicKey != "" && privateKey != "" {
+				return cloud.NewNextGenClientDelegateWithAPIKey(publicKey, privateKey, endpoint, caCertPath)
+			}
+			return cloud.NewNextGenClientDelegateWithToken(token, endpoint, caCertPath)
 		},
 		Uploader: func(client cloud.TiDBCloudClient) s3.Uploader {
 			return s3.NewUploader(client)
@@ -104,12 +123,29 @@ func Execute(ctx context.Context) {
 	}
 
 	rootCmd := RootCmd(h)
+	normalizedArgs, err := nextgenCmd.NormalizeActionArgs(rootCmd, os.Args[1:])
+	if err != nil {
+		command, _, _ := rootCmd.Find(os.Args[1:])
+		if text, ok := nextgenCmd.JSONError(command, os.Args[1:], err); ok {
+			fmt.Fprintln(h.IOStreams.Out, text)
+		} else {
+			fmt.Fprint(h.IOStreams.Out, color.RedString("Error: %s\n", util.SanitizeTerminalText(redact.Text(err.Error()))))
+		}
+		os.Exit(1)
+	}
+	rootCmd.SetArgs(normalizedArgs)
+	selectedCommand, _, _ := rootCmd.Find(normalizedArgs)
+	jsonErrors = nextgenCmd.UsesJSONOutput(selectedCommand, normalizedArgs)
 	initConfig()
 
 	ctx = telemetry.NewTelemetryContext(ctx)
-	if err := rootCmd.ExecuteContext(ctx); err != nil {
+	if command, err := rootCmd.ExecuteContextC(ctx); err != nil {
 		telemetry.FinishTrackingCommand(telemetry.TrackOptions{Err: err})
-		fmt.Fprint(h.IOStreams.Out, color.RedString("Error: %s\n", redact.Text(err.Error())))
+		if text, ok := nextgenCmd.JSONError(command, normalizedArgs, err); ok {
+			fmt.Fprintln(h.IOStreams.Out, text)
+		} else {
+			fmt.Fprint(h.IOStreams.Out, color.RedString("Error: %s\n", util.SanitizeTerminalText(redact.Text(err.Error()))))
+		}
 		if errors.Is(err, util.InterruptError) {
 			os.Exit(130)
 		}
@@ -177,7 +213,7 @@ func RootCmd(h *internal.Helper) *cobra.Command {
 					fmt.Fprintf(h.IOStreams.Out, "\n%s %s → %s\n",
 						color.YellowString("A new version of %s is available:", config.CliName),
 						color.CyanString(ver.Version),
-						color.CyanString(newRelease.Version))
+						color.CyanString(util.SanitizeTerminalText(newRelease.Version)))
 
 					if config.IsUnderTiUP {
 						fmt.Fprintln(h.IOStreams.Out, color.GreenString("Use \"tiup update cloud\" to update to the latest version"))
@@ -196,6 +232,8 @@ func RootCmd(h *internal.Helper) *cobra.Command {
 	rootCmd.AddCommand(auth.AuthCmd(h))
 	rootCmd.AddCommand(configCmd.ConfigCmd(h))
 	rootCmd.AddCommand(serverless.Cmd(h))
+	rootCmd.AddCommand(nextgenCmd.PremiumCmd(h))
+	rootCmd.AddCommand(nextgenCmd.EssentialCmd(h))
 	rootCmd.AddCommand(project.ProjectCmd(h))
 	rootCmd.AddCommand(version.VersionCmd(h))
 	rootCmd.AddCommand(upgrade.Cmd(h))
@@ -235,7 +273,7 @@ func initConfig() {
 	path := filepath.Join(home, config.HomePath)
 	err = os.MkdirAll(path, 0700)
 	if err != nil {
-		color.Red("Failed to create home directory: %s", err)
+		color.Red("Failed to create home directory: %s", util.SanitizeTerminalText(err.Error()))
 		os.Exit(1)
 	}
 	// The directory holds API keys. A failure (for example, a directory owned
@@ -251,14 +289,14 @@ func initConfig() {
 	if err != nil {
 		var existErr viper.ConfigFileAlreadyExistsError
 		if !errors.As(err, &existErr) {
-			color.Red("Failed to write config file: %s", err.Error())
+			color.Red("Failed to write config file: %s", util.SanitizeTerminalText(err.Error()))
 			os.Exit(1)
 		}
 	}
 
 	err = viper.ReadInConfig()
 	if err != nil {
-		color.Red("Failed to read config file: %s", err.Error())
+		color.Red("Failed to read config file: %s", util.SanitizeTerminalText(err.Error()))
 		os.Exit(1)
 	}
 	// viper applies 0600 only when it creates the file; an existing file keeps

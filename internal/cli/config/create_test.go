@@ -18,6 +18,9 @@ import (
 	"bytes"
 	"fmt"
 	"os"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"testing"
 
 	"github.com/tidbcloud/tidbcloud-cli/internal"
@@ -179,4 +182,62 @@ func (suite *CreateConfigSuite) TestCreateConfigWithExistedProfile() {
 
 func TestCreateConfigSuite(t *testing.T) {
 	suite.Run(t, new(CreateConfigSuite))
+}
+
+func TestCreatePrivateKeyStdin(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		args             []string
+		input, want, key string
+	}{
+		{name: "stdin", args: []string{"--profile-name", "stdin", "--public-key", "public-test", "--private-key-stdin"}, input: " private-test-secret \r\n", key: " private-test-secret "},
+		{name: "legacy", args: []string{"--profile-name", "legacy", "--private-key", "legacy-test-secret"}, key: "legacy-test-secret"},
+		{name: "empty profile", args: []string{"--profile-name", "", "--private-key-stdin"}, input: "private-test-secret", want: "profile-name"},
+		{name: "missing profile", args: []string{"--private-key-stdin"}, input: "private-test-secret", want: "required flag"},
+		{name: "conflict", args: []string{"--profile-name", "conflict", "--private-key-stdin", "--private-key", "legacy-test-secret"}, input: "private-test-secret", want: "if any flags"},
+		{name: "empty", args: []string{"--profile-name", "empty", "--private-key-stdin"}, want: "empty"},
+		{name: "too large", args: []string{"--profile-name", "large", "--private-key-stdin"}, input: strings.Repeat("x", (1<<20)+1), want: "1 MiB"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			viper.Reset()
+			t.Cleanup(viper.Reset)
+			viper.AddConfigPath(t.TempDir())
+			viper.SetConfigType("toml")
+			viper.SetConfigName(".tidbcloud-cli")
+			require.NoError(t, viper.SafeWriteConfig())
+			require.NoError(t, viper.ReadInConfig())
+			h := &internal.Helper{IOStreams: iostream.Test()}
+			cmd := CreateCmd(h)
+			cmd.SilenceUsage, cmd.SilenceErrors = true, true
+			cmd.SetOut(h.IOStreams.Out)
+			cmd.SetErr(h.IOStreams.Err)
+			input := strings.NewReader(tc.input)
+			cmd.SetIn(input)
+			cmd.SetArgs(tc.args)
+			err := cmd.Execute()
+			if tc.want != "" {
+				require.ErrorContains(t, err, tc.want)
+				require.NotContains(t, err.Error(), "private-test-secret")
+				require.NotContains(t, err.Error(), "legacy-test-secret")
+				if tc.name == "missing profile" || tc.name == "empty profile" || tc.name == "conflict" {
+					require.Equal(t, len(tc.input), input.Len())
+				}
+			} else {
+				require.NoError(t, err)
+				data, err := os.ReadFile(viper.ConfigFileUsed())
+				require.NoError(t, err)
+				require.Contains(t, string(data), tc.key)
+				require.NoError(t, viper.ReadInConfig())
+				require.Equal(t, tc.key, viper.GetString(tc.name+".private-key"))
+				stat, err := os.Stat(filepath.Clean(viper.ConfigFileUsed()))
+				require.NoError(t, err)
+				if runtime.GOOS != "windows" {
+					require.Equal(t, os.FileMode(0600), stat.Mode().Perm())
+				}
+			}
+			output := h.IOStreams.Out.(*bytes.Buffer).String() + h.IOStreams.Err.(*bytes.Buffer).String()
+			require.NotContains(t, output, "private-test-secret")
+			require.NotContains(t, output, "legacy-test-secret")
+		})
+	}
 }

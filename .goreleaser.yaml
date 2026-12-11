@@ -4,7 +4,7 @@ project_name: ticloud
 before:
   hooks:
     - go mod tidy
-    - sh scripts/prepare-installer.sh {{ .Version }} .make/release/install.sh
+    - sh scripts/prepare-installer.sh {{ .Version }} .make/release/install.sh .make/bootstrap
 builds:
   - <<: &build_defaults
       main: ./cmd/ticloud/main.go
@@ -61,10 +61,13 @@ checksum:
   extra_files:
     - glob: .make/release/install.sh
       name_template: install.sh
+    - glob: ".make/bootstrap/ticloud-installer_{{ .Version }}_*"
 release:
+  draft: true
   extra_files:
     - glob: .make/release/install.sh
       name_template: install.sh
+    - glob: ".make/bootstrap/ticloud-installer_{{ .Version }}_*"
 snapshot:
   name_template: "{{ .Version }}"
 

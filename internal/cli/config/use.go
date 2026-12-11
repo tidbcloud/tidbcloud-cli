@@ -22,10 +22,11 @@ import (
 	"github.com/tidbcloud/tidbcloud-cli/internal"
 	"github.com/tidbcloud/tidbcloud-cli/internal/config"
 	"github.com/tidbcloud/tidbcloud-cli/internal/prop"
+	"github.com/tidbcloud/tidbcloud-cli/internal/util"
 
 	"github.com/fatih/color"
+	"github.com/pelletier/go-toml"
 	"github.com/spf13/cobra"
-	"github.com/spf13/viper"
 )
 
 func UseCmd(h *internal.Helper) *cobra.Command {
@@ -56,14 +57,13 @@ func SetProfile(out io.Writer, profileName string) error {
 		return err
 	}
 
-	viper.Set(prop.CurProfile, profileName)
-	err = viper.WriteConfig()
+	err = config.UpdateConfig(func(tree *toml.Tree) { tree.Set(prop.CurProfile, profileName) })
 	if err != nil {
 		return err
 	}
 
 	fgGreen := color.New(color.FgGreen).SprintFunc()
 	hiGreen := color.New(color.FgHiCyan).SprintFunc()
-	fmt.Fprintf(out, "%s %s\n", fgGreen("Current profile has been changed to"), hiGreen(profileName))
+	fmt.Fprintf(out, "%s %s\n", fgGreen("Current profile has been changed to"), hiGreen(util.SanitizeTerminalText(profileName)))
 	return nil
 }
